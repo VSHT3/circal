@@ -4,7 +4,7 @@ import type { RefObject } from "react";
 import type { ThemeName } from "@/lib/theme";
 import type { Clock, WeekStart } from "@/lib/time";
 import type { CalEvent, Calendar, Occurrence } from "@/lib/events";
-import type { Task, TaskList } from "@/lib/tasks";
+import type { Plan, Task, TaskList } from "@/lib/tasks";
 import type { LifeRun, LifeStage } from "@/lib/life";
 import type { WeekStage } from "@/lib/week";
 import type { Settings } from "@/lib/store";
@@ -278,6 +278,8 @@ export interface TaskEditorProps {
    * through `store.convertTask`, so one ⌘Z gives the task back.
    */
   onConvert: (draft: Omit<Task, "id" | "updatedAt">) => void;
+  /** Navigation must not save or discard an edited draft. */
+  onViewPlan: (plan: Plan) => void;
   onClose: () => void;
 }
 

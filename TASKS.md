@@ -1,7 +1,8 @@
 # Tasks: a list you can drag onto the day
 
 **Status:** all five implementation stages shipped (2026-08-29), with later
-task lists, remaining-work feedback and explicit split scheduling. Current
+task lists, remaining-work feedback, explicit split scheduling and a cross-day
+plan overview. Current
 implementation rules live in `docs/agent/dial.md` §Tasks; user instructions
 live in `README.md` §Tasks.
 
@@ -17,8 +18,10 @@ live in `README.md` §Tasks.
   when all remaining work fits before the deadline within the horizon and
   `PLANS_MAX`. Starts are quarter-aligned; blocks are at least fifteen minutes
   except a shorter final remainder. Durations count elapsed minutes across DST.
-- Sidebar rows show remaining work; the editor derives planned and remaining
-  minutes from its current draft. A full estimate being booked is not completion.
+- Sidebar rows show remaining work; the editor derives estimated, planned and
+  remaining totals from its draft. Blocks are grouped by date with durations
+  and navigation to their start day. Navigation writes nothing and is disabled
+  while the draft has changes. A full estimate being booked is not completion.
 - Tasks travel in JSON backups, mirror/cloud sync, MCP and ICS `VTODO`.
   There was no legacy migration or `X-CIRCAL-TASK` compatibility reader.
   `taskOccurrences` lives in `events.ts`, and MCP completes via `toggle_done`.

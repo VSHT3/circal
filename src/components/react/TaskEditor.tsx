@@ -1,17 +1,6 @@
-/* ------------------------------------------------------------------ *
- * A task, as a thing you can name.
- *
- * One column at 330px on `CalendarEditor`'s frame — the same Escape/⌘↵
- * capture, the same footer — because a third modal with a third row
- * grid is a third product. Rows: title, due (day/time/day-only),
- * estimate, priority, calendar, colour, mark, done, the plans as a
- * small list with a remove on each, notes. Convert rebuilds the task
- * as an event and commits once (TASKS.md §10).
- * ------------------------------------------------------------------ */
-
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useEffect, useState } from "react";
-import { X, Clock as ClockIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowUpRight, X, Clock as ClockIcon } from "lucide-react";
 import {
   ESTIMATE_MAX,
   plannedMinutes,
@@ -25,13 +14,15 @@ import {
   atMinutes,
   dayKey,
   formatDuration,
-  formatRelativeDay,
+  isSameDay,
   formatTimeShort,
   fromDayKey,
   minutesOfDay,
 } from "@/lib/time";
+import { cn } from "@/lib/utils";
 import {
   ColorPicker,
+  ActionPill,
   DateField,
   FieldRow as Row,
   IconButton,
@@ -55,6 +46,13 @@ const PRIORITIES = [
   { id: "2", label: "Urgent" },
 ] as const;
 
+const PLAN_DAY = new Intl.DateTimeFormat("en", {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
+
 export default function TaskEditor({
   target,
   seedDue,
@@ -66,6 +64,7 @@ export default function TaskEditor({
   onSave,
   onDelete,
   onConvert,
+  onViewPlan,
   onClose,
 }: TaskEditorProps) {
   const reducedMotion = useReducedMotion();
@@ -93,6 +92,24 @@ export default function TaskEditor({
    *  to it before it belongs to the card — the calendar card's own seam. */
   const [browsing, setBrowsing] = useState(false);
   const [markQuery, setMarkQuery] = useState("");
+  const scroll = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const [moreBelow, setMoreBelow] = useState(false);
+
+  useEffect(() => {
+    const node = scroll.current;
+    const body = content.current;
+    if (!node || !body) return;
+    const measure = () => setMoreBelow(node.scrollTop + node.clientHeight < node.scrollHeight - 1);
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    observer.observe(body);
+    node.addEventListener("scroll", measure, { passive: true });
+    return () => {
+      observer.disconnect();
+      node.removeEventListener("scroll", measure);
+    };
+  }, []);
 
   /** A task on a subscription cannot exist — a feed's records are somebody
    *  else's — so the picker offers only calendars of one's own. */
@@ -102,9 +119,6 @@ export default function TaskEditor({
   const calendarColor = calendars.find((c) => c.id === calendarId)?.color ?? PALETTE[0];
   const planned = plannedMinutes({ plans });
   const remaining = remainingMinutes({ estimate, plans });
-  const planFeedback = `${formatDuration(planned)} planned · ${
-    remaining === null ? "No estimate" : `${formatDuration(remaining)} left`
-  }`;
 
   function draft(): Omit<Task, "id" | "updatedAt"> {
     return {
@@ -122,6 +136,11 @@ export default function TaskEditor({
       done,
     };
   }
+
+  const body = draft();
+  const canViewPlans =
+    target !== null &&
+    (Object.keys(body) as (keyof typeof body)[]).every((key) => body[key] === target[key]);
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -192,148 +211,197 @@ export default function TaskEditor({
             />
           </div>
 
-          <div className="no-scrollbar min-h-0 overflow-y-auto">
-            <Row label="Due">
-              <DateField
-                label="Due date"
-                className="shrink-0"
-                value={dayKey(new Date(due))}
-                onChange={(next) => {
-                  if (!next) return;
-                  // The day moves, the minute stays — `atMinutes` rebuilds the
-                  // instant on the picked day's own midnight, so a due time
-                  // survives a date change across a DST boundary.
-                  setDue(atMinutes(fromDayKey(next), minutesOfDay(new Date(due))).getTime());
-                }}
-              />
-              <Switch checked={dueAllDay} onChange={setDueAllDay} label="Due on the day, no time" />
-              <span className="label text-ink-3">Day only</span>
-            </Row>
-
-            {!dueAllDay && (
-              <Row label="Time">
-                <ClockIcon size={14} className="shrink-0 text-ink-2" />
-                <TimeField
-                  label="Due time"
-                  clock={clock}
-                  value={new Date(due)}
-                  onCommit={(minutes) => setDue(atMinutes(new Date(due), minutes).getTime())}
+          <div
+            ref={scroll}
+            className={cn("no-scrollbar min-h-0 overflow-y-auto", moreBelow && "fade-b")}
+          >
+            <div ref={content}>
+              <Row label="Due">
+                <DateField
+                  label="Due date"
+                  className="shrink-0"
+                  value={dayKey(new Date(due))}
+                  onChange={(next) => {
+                    if (!next) return;
+                    // The day moves, the minute stays — `atMinutes` rebuilds the
+                    // instant on the picked day's own midnight, so a due time
+                    // survives a date change across a DST boundary.
+                    setDue(atMinutes(fromDayKey(next), minutesOfDay(new Date(due))).getTime());
+                  }}
                 />
+                <Switch
+                  checked={dueAllDay}
+                  onChange={setDueAllDay}
+                  label="Due on the day, no time"
+                />
+                <span className="label text-ink-3">Day only</span>
               </Row>
-            )}
 
-            <Row label="Estimate">
-              {/* `0` is the field's spelling of "no idea": a zero-minute
+              {!dueAllDay && (
+                <Row label="Time">
+                  <ClockIcon size={14} className="shrink-0 text-ink-2" />
+                  <TimeField
+                    label="Due time"
+                    clock={clock}
+                    value={new Date(due)}
+                    onCommit={(minutes) => setDue(atMinutes(new Date(due), minutes).getTime())}
+                  />
+                </Row>
+              )}
+
+              <Row label="Estimate">
+                {/* `0` is the field's spelling of "no idea": a zero-minute
                   estimate estimates nothing, and null must stay reachable —
                   the auto-scheduler skips what it cannot size. */}
-              <span className="flex min-w-0 flex-col gap-1 py-1.5">
-                <span className="flex items-center gap-2">
-                  <NumberField
-                    label="Estimate in minutes"
-                    value={estimate ?? 0}
-                    min={0}
-                    max={ESTIMATE_MAX}
-                    suffix="min"
-                    onChange={(next) => setEstimate(next > 0 ? next : null)}
-                  />
-                  {estimate === null && <span className="label text-ink-3">No idea yet</span>}
-                </span>
-                {plans.length === 0 && estimate !== null && (
-                  <span className="caption text-[11px] tabular-nums">{planFeedback}</span>
-                )}
-              </span>
-            </Row>
-
-            <Row label="Priority">
-              <Segmented
-                value={String(priority)}
-                onChange={(next) => setPriority(Number(next) as Task["priority"])}
-                options={PRIORITIES.map((p) => ({ id: p.id, label: p.label }))}
-              />
-            </Row>
-
-            <Row label="Calendar">
-              <Select
-                label="Calendar"
-                value={calendarId}
-                onChange={setCalendarId}
-                options={writable.map((c) => ({ value: c.id, label: c.name }))}
-              />
-            </Row>
-
-            {/* `fallback` because a task's `""` means "follow the calendar",
-                the event's own reading — omitted only where nothing sits
-                above to inherit from. */}
-            <Row label="Color">
-              <ColorPicker value={color} fallback={calendarColor} onChange={setColor} />
-            </Row>
-
-            <Row label="List">
-              <Select
-                label="Task list"
-                value={taskLists.some((list) => list.id === listId) ? listId : ""}
-                onChange={setListId}
-                options={[
-                  { value: "", label: "Unlisted" },
-                  ...taskListTree(taskLists).map(({ list, depth }) => ({
-                    value: list.id,
-                    label: `${"› ".repeat(depth)}${list.name}`,
-                  })),
-                ]}
-              />
-            </Row>
-
-            <Row label="Mark" align="top">
-              <MarkPicker
-                icon={icon}
-                color={colorOf({ color, calendarId }, calendars)}
-                noneLabel="Follow the calendar"
-                onChange={setIcon}
-                query={markQuery}
-                onQuery={setMarkQuery}
-                browsing={browsing}
-                onBrowse={setBrowsing}
-              />
-            </Row>
-
-            {/* Only when there are any: an empty list would be a row offering
-                to remove nothing. The blocks themselves are placed by the
-                drag and the Schedule verb; here they can only be taken away —
-                removal is draft state, so Cancel gives every block back. */}
-            {plans.length > 0 && (
-              <Row label="Planned" align="top">
-                <span className="flex w-full min-w-0 flex-col gap-1">
-                  <span className="caption text-[11px] tabular-nums">{planFeedback}</span>
-                  {plans.map((plan, index) => (
-                    <span
-                      key={`${plan.start}-${index}`}
-                      className="flex items-center gap-1.5 text-[13px] text-ink"
-                    >
-                      <span className="truncate tabular-nums">
-                        {formatRelativeDay(new Date(plan.start))}{" "}
-                        {formatTimeShort(new Date(plan.start), clock)} –{" "}
-                        {formatTimeShort(new Date(plan.end), clock)}
-                      </span>
-                      <IconButton
-                        label="Remove this block"
-                        className="ml-auto size-6"
-                        onClick={() => setPlans((rest) => rest.filter((_, i) => i !== index))}
-                      >
-                        <X size={12} strokeWidth={1.75} />
-                      </IconButton>
-                    </span>
-                  ))}
+                <span className="flex min-w-0 flex-col gap-1 py-1.5">
+                  <span className="flex items-center gap-2">
+                    <NumberField
+                      label="Estimate in minutes"
+                      value={estimate ?? 0}
+                      min={0}
+                      max={ESTIMATE_MAX}
+                      suffix="min"
+                      onChange={(next) => setEstimate(next > 0 ? next : null)}
+                    />
+                    {estimate === null && <span className="label text-ink-3">No idea yet</span>}
+                  </span>
                 </span>
               </Row>
-            )}
 
-            <Row label="Done">
-              <Switch checked={done} onChange={setDone} label="Done" />
-            </Row>
+              <Row label="Plan" align="top">
+                <dl className="grid grid-cols-3 gap-2 text-[12px]" aria-label="Task plan totals">
+                  <div>
+                    <dt className="text-ink-2">Estimated</dt>
+                    <dd className="mt-1 tabular-nums">
+                      {estimate === null ? "Not set" : formatDuration(estimate)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-ink-2">Planned</dt>
+                    <dd className="mt-1 tabular-nums">{formatDuration(planned)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-ink-2">Remaining</dt>
+                    <dd className="mt-1 tabular-nums">
+                      {remaining === null ? "Unknown" : formatDuration(remaining)}
+                    </dd>
+                  </div>
+                </dl>
+                {plans.length === 0 ? (
+                  <p className="caption">No time booked yet.</p>
+                ) : (
+                  <>
+                    {!canViewPlans && (
+                      <p className="caption">Save or cancel changes before viewing a block.</p>
+                    )}
+                    {plans.map((plan, index) => {
+                      const start = new Date(plan.start);
+                      const end = new Date(plan.end);
+                      const day = PLAN_DAY.format(start);
+                      const startTime = formatTimeShort(start, clock);
+                      const endTime = formatTimeShort(end, clock);
+                      return (
+                        <div key={`${plan.start}-${plan.end}`}>
+                          {(index === 0 || !isSameDay(start, new Date(plans[index - 1].start))) && (
+                            <h3 className="caption mt-2 mb-1 text-ink">{day}</h3>
+                          )}
+                          <div className="flex min-w-0 items-center gap-1">
+                            <ActionPill
+                              label={`View block on ${day} at ${startTime}`}
+                              disabled={!canViewPlans}
+                              onClick={() => onViewPlan(plan)}
+                              className="h-auto min-h-9 min-w-0 flex-1 items-center px-1.5 py-1.5 text-left disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:h-auto pointer-coarse:min-h-10"
+                              icon={
+                                <>
+                                  <span className="min-w-0 flex-1">
+                                    <span className="block text-[13px] text-ink tabular-nums">
+                                      {startTime} –{" "}
+                                      {!isSameDay(start, end) && `${PLAN_DAY.format(end)} `}
+                                      {endTime}
+                                    </span>
+                                    <span className="caption block text-[11px] tabular-nums">
+                                      {formatDuration((plan.end - plan.start) / 60_000)}
+                                    </span>
+                                  </span>
+                                  <ArrowUpRight size={12} strokeWidth={1.75} className="shrink-0" />
+                                </>
+                              }
+                            />
+                            <IconButton
+                              label="Remove this block"
+                              className="size-6"
+                              onClick={() => setPlans((rest) => rest.filter((_, i) => i !== index))}
+                            >
+                              <X size={12} strokeWidth={1.75} />
+                            </IconButton>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </>
+                )}
+              </Row>
 
-            <Row label="Notes" align="top" last>
-              <NotesField value={notes} onChange={setNotes} />
-            </Row>
+              <Row label="Priority">
+                <Segmented
+                  value={String(priority)}
+                  onChange={(next) => setPriority(Number(next) as Task["priority"])}
+                  options={PRIORITIES.map((p) => ({ id: p.id, label: p.label }))}
+                />
+              </Row>
+
+              <Row label="Calendar">
+                <Select
+                  label="Calendar"
+                  value={calendarId}
+                  onChange={setCalendarId}
+                  options={writable.map((c) => ({ value: c.id, label: c.name }))}
+                />
+              </Row>
+
+              {/* `fallback` because a task's `""` means "follow the calendar",
+                the event's own reading — omitted only where nothing sits
+                above to inherit from. */}
+              <Row label="Color">
+                <ColorPicker value={color} fallback={calendarColor} onChange={setColor} />
+              </Row>
+
+              <Row label="List">
+                <Select
+                  label="Task list"
+                  value={taskLists.some((list) => list.id === listId) ? listId : ""}
+                  onChange={setListId}
+                  options={[
+                    { value: "", label: "Unlisted" },
+                    ...taskListTree(taskLists).map(({ list, depth }) => ({
+                      value: list.id,
+                      label: `${"› ".repeat(depth)}${list.name}`,
+                    })),
+                  ]}
+                />
+              </Row>
+
+              <Row label="Mark" align="top">
+                <MarkPicker
+                  icon={icon}
+                  color={colorOf({ color, calendarId }, calendars)}
+                  noneLabel="Follow the calendar"
+                  onChange={setIcon}
+                  query={markQuery}
+                  onQuery={setMarkQuery}
+                  browsing={browsing}
+                  onBrowse={setBrowsing}
+                />
+              </Row>
+
+              <Row label="Done">
+                <Switch checked={done} onChange={setDone} label="Done" />
+              </Row>
+
+              <Row label="Notes" align="top" last>
+                <NotesField value={notes} onChange={setNotes} />
+              </Row>
+            </div>
           </div>
 
           {confirming ? (

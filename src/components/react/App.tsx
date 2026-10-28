@@ -2729,6 +2729,16 @@ function Shell() {
               onSave={saveTask}
               onDelete={deleteTask}
               onConvert={convertToEvent}
+              onViewPlan={(plan) => {
+                setTaskEditor(null);
+                if (sidebarMode === "drawer") setSidebarOpen(false);
+                go({ day: startOfDay(new Date(plan.start)), view: "day" });
+                if (editedTask && !calendars.find((c) => c.id === editedTask.calendarId)?.visible) {
+                  notify(
+                    "This task's calendar is hidden. Show it in the sidebar to see its blocks.",
+                  );
+                }
+              }}
               onClose={() => setTaskEditor(null)}
             />
           </Suspense>

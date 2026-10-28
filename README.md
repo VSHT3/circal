@@ -117,7 +117,10 @@ The sidebar groups tasks into **Overdue**, **Due soon**, **Later** and **Done**.
 You can also organise them into nested task lists, independent of calendars.
 A row shows how much of its estimate still needs a block; **Fully planned**
 means the booked blocks cover the estimate, not that the task is complete.
-The editor shows both planned and remaining minutes, including unsaved changes.
+The editor's **Plan** overview shows estimated, planned and remaining time
+from the current draft. Blocks are grouped by date, with a duration for each;
+overnight blocks also name the end date. Select a block to open its day on
+the dial without changing the task. Save or cancel edits before using a jump.
 
 Drag a task onto the dial to place a block, or onto a day in Week view to use
 its first suitable free gap. **Schedule** beside the task is the keyboard and
