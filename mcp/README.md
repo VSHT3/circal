@@ -29,6 +29,50 @@ connected, it picks up the change — instantly over Realtime for the cloud
 copy — and its own next write moves the `rev` forward again, the same as any
 second writer would.
 
+## Claude Desktop extension
+
+Build the local installer from this checkout:
+
+```sh
+pnpm install
+pnpm build:mcpb
+```
+
+The output is `mcp/dist/circal.mcpb`. Open it with Claude Desktop, review the
+extension permissions, and install it. Desktop provides the Node runtime;
+users of the built file need no terminal, Node installation or JSON configuration.
+
+Choose one connection in the extension settings:
+
+- **Mirror file:** enter the absolute path to the mirror JSON already connected
+  in circal. Leave the cloud fields empty. The macOS app's default is
+  `~/Library/Application Support/circal/calendar.json`; expand `~` to your home
+  directory when entering the path.
+- **Cloud copy:** leave the mirror path empty and enter your cloud email and
+  existing circal encryption passphrase. Cloud sync must already be enabled
+  in circal. Ask Claude to connect circal using `connect_cloud`, then enter the
+  emailed sign-in code in the elicitation form. Never paste the passphrase
+  into chat. No email is sent until you request the connection.
+
+The passphrase setting is marked sensitive for Desktop's OS-backed secret
+storage. The local server decrypts the calendar on your machine. It remembers
+the session and derived calendar key only inside an encrypted record at
+`~/.circal/desktop/cloud.enc`, protected by the configured passphrase. This
+record is separate from the CLI's `cloud.json`; installing the extension
+neither imports nor changes a CLI sign-in.
+
+Ask Claude to use `disconnect_cloud` to forget the extension's local session.
+This does not delete the cloud copy. Remove the passphrase from extension
+settings as well if you no longer want Desktop to retain it. If the cloud
+copy is re-sealed, update the passphrase setting and disconnect/reconnect.
+Forks can change **circal site**; **Default calendar** accepts the same id or
+unique name prefix as `--calendar`.
+
+The bundle contains the server, dependencies and license notices, with no
+runtime package download. `build:mcpb` validates and packs it using the
+official MCPB CLI; `pnpm verify` includes this build. Distribute the file
+directly. It is a local extension, not a hosted connector.
+
 ## Quick start
 
 A `FileSystemFileHandle` (what a browser hands circal when the mirror is turned on there) never

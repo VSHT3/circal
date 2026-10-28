@@ -22,10 +22,11 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "build:mcp": "esbuild mcp/index.ts --bundle --platform=node --format=esm --target=node22 --outfile=mcp/dist/circal-mcp.mjs --external:@modelcontextprotocol/server --external:zod --external:@supabase/supabase-js --alias:@=./src",
+    "build:mcpb": "node mcp/build-extension.mjs",
     "mcp": "\"$npm_execpath\" run build:mcp && node mcp/dist/circal-mcp.mjs",
     "build:mac": "astro build && bash mac/build.sh",
     "mac": "\"$npm_execpath\" run build:mac && open mac/build/circal.app",
-    "verify": "\"$npm_execpath\" run format:check && \"$npm_execpath\" run lint && \"$npm_execpath\" run check && \"$npm_execpath\" run test && \"$npm_execpath\" run build:mcp && \"$npm_execpath\" run build"
+    "verify": "\"$npm_execpath\" run format:check && \"$npm_execpath\" run lint && \"$npm_execpath\" run check && \"$npm_execpath\" run test && \"$npm_execpath\" run build:mcp && \"$npm_execpath\" run build:mcpb && \"$npm_execpath\" run build"
   },
   "dependencies": {
     "@astrojs/react": "^6.0.4",
@@ -57,6 +58,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@anthropic-ai/mcpb": "2.1.2",
     "@astrojs/check": "^0.9.10",
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.2.0",

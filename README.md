@@ -614,6 +614,13 @@ the document, find availability, manage tasks and choose recurrence scopes:
 npx skills add VSHT3/circal --skill circal
 ```
 
+For Claude Desktop, `pnpm build:mcpb` builds the local installer at
+`mcp/dist/circal.mcpb`. Open it with Desktop and choose a mirror file or cloud
+connection in the extension settings. Desktop supplies Node; no terminal or
+JSON edits are needed to install the built file. Cloud sign-in collects the
+email code in a form; keep the passphrase in extension settings, never chat.
+See [extension setup](mcp/README.md#claude-desktop-extension).
+
 Building from source instead: `pnpm build:mcp` produces
 `mcp/dist/circal-mcp.mjs`, and [`mcp/README.md`](mcp/README.md) has the
 client config for that path. One thing to know before switching it on: while

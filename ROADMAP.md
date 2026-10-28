@@ -31,13 +31,6 @@ auto-schedule) the delight. Two amendments to the spec:
 
 ## Tier 4 · Spread the product (parallel-friendly)
 
-- **A `.mcpb` desktop extension.** One-click circal in Claude Desktop's connector
-  directory with the promise intact: the bundle runs the MCP server _locally_
-  (no terminal, no Node install, no JSON), sensitive config lands in the OS
-  keychain, and the emailed sign-in code arrives through MCP elicitation as an
-  in-chat question. The hosted-connector route (ChatGPT, Perplexity) stays
-  refused: a server that can answer "what's on Thursday" is a server holding the
-  key, and that is the one door the product is built to keep shut.
 - **WebMCP, natively.** A new browser standard (`document.modelContext`,
   experimental in Chrome 146): a page registers tools an _in-browser_ agent can
   call, so the agent drives the app instead of guessing at its DOM. This is the

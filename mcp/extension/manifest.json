@@ -1,0 +1,76 @@
+{
+  "manifest_version": "0.3",
+  "name": "circal",
+  "display_name": "circal",
+  "description": "Read and update your circal calendar through a mirror file or encrypted cloud sync.",
+  "long_description": "Use a local mirror file, or leave its path empty to connect your encrypted cloud calendar. For cloud sync, enter your email and existing circal passphrase in this extension's settings and ask Claude to connect circal. Claude Desktop collects the emailed sign-in code in a secure form. Keep your passphrase in the extension settings; never send it in chat.",
+  "author": {
+    "name": "VSHT3",
+    "url": "https://github.com/VSHT3"
+  },
+  "icon": "icon.png",
+  "server": {
+    "type": "node",
+    "entry_point": "server/circal.mjs",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server/circal.mjs"],
+      "env": {
+        "CIRCAL_DESKTOP": "1",
+        "CIRCAL_DESKTOP_FILE": "${user_config.mirror_file}",
+        "CIRCAL_DESKTOP_EMAIL": "${user_config.email}",
+        "CIRCAL_DESKTOP_PASSPHRASE": "${user_config.passphrase}",
+        "CIRCAL_DESKTOP_SITE": "${user_config.site}",
+        "CIRCAL_DESKTOP_DATA": "${HOME}/.circal/desktop",
+        "CIRCAL_CALENDAR": "${user_config.calendar}"
+      }
+    }
+  },
+  "tools_generated": true,
+  "prompts_generated": true,
+  "keywords": ["calendar", "tasks", "circal"],
+  "compatibility": {
+    "platforms": ["darwin", "win32", "linux"],
+    "runtimes": {
+      "node": ">=22"
+    }
+  },
+  "user_config": {
+    "mirror_file": {
+      "type": "string",
+      "title": "Mirror file path",
+      "description": "Absolute path to your circal mirror JSON file. Leave empty for encrypted cloud sync.",
+      "required": false,
+      "default": ""
+    },
+    "email": {
+      "type": "string",
+      "title": "Cloud email",
+      "description": "The email address you use for circal cloud sync. Leave empty when using a mirror file.",
+      "required": false,
+      "default": ""
+    },
+    "passphrase": {
+      "type": "string",
+      "title": "Cloud passphrase",
+      "description": "Your existing circal encryption passphrase. Stored securely by Claude Desktop. Leave empty when using a mirror file.",
+      "sensitive": true,
+      "required": false,
+      "default": ""
+    },
+    "site": {
+      "type": "string",
+      "title": "circal site",
+      "description": "The circal site that provides your cloud connection settings.",
+      "required": false,
+      "default": "https://circal.day"
+    },
+    "calendar": {
+      "type": "string",
+      "title": "Default calendar",
+      "description": "Optional calendar ID or unique name prefix for new events and tasks. Leave empty to use your calendar's default.",
+      "required": false,
+      "default": ""
+    }
+  }
+}

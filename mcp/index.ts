@@ -18,6 +18,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio, StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 
 import { cloudStore, credentialsPath, readCredentials, runLogin, runLogout } from "./cloud";
+import { createDesktopStore } from "./desktop";
 import { fileStore, resolveFilePath } from "./file";
 import { runFind } from "./find";
 import {
@@ -88,7 +89,10 @@ if (argv[0] === "login" || argv[0] === "logout") {
 // that cannot reach its document should see one clear line on stderr, not a
 // stack trace buried in a JSON-RPC error later.
 let store: Store;
-if (argv.includes("--cloud")) {
+const desktop = process.env.CIRCAL_DESKTOP === "1" ? await createDesktopStore(process.env) : null;
+if (desktop) {
+  store = desktop.store;
+} else if (argv.includes("--cloud")) {
   const path = credentialsPath(process.env);
   const credentials = await readCredentials(path);
   if (!credentials) {
@@ -121,6 +125,7 @@ let notifications: ResourceNotifications | undefined;
 
 function createServer(): McpServer {
   const server = new McpServer({ name: "circal", version });
+  desktop?.register(server);
   registerTools(server, store, pinned);
   registerResources(server, store);
   registerPrompts(server, store);

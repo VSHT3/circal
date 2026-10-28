@@ -107,6 +107,11 @@ export async function readCredentials(path: string): Promise<CloudCredentials | 
   } catch {
     return null;
   }
+  return readCloudCredentials(parsed);
+}
+
+/** Shared boundary for the CLI record and the Desktop extension's encrypted record. */
+export function readCloudCredentials(parsed: unknown): CloudCredentials | null {
   if (typeof parsed !== "object" || parsed === null) return null;
   const record = parsed as Partial<Record<keyof CloudCredentials, unknown>>;
   const strings = [
@@ -233,7 +238,7 @@ const EXPIRY_SLACK_S = 60;
 class CloudClient {
   constructor(
     private creds: CloudCredentials,
-    private path: string,
+    private persist: (credentials: CloudCredentials) => Promise<void>,
   ) {}
 
   get email(): string {
@@ -259,7 +264,7 @@ class CloudClient {
       expiresAt: session.expiresAt,
     };
     try {
-      await writeCredentials(this.path, this.creds);
+      await this.persist(this.creds);
     } catch {
       // The session is live either way; only the next launch pays.
     }
@@ -323,24 +328,28 @@ const NO_ROW =
 
 const RESEALED_HERE =
   "The cloud copy was re-sealed under a different passphrase since this machine signed in, " +
-  "so the key it kept no longer opens it. Nothing was written. Run `circal-mcp login` again.";
+  "so the key it kept no longer opens it. Nothing was written.";
 
 const UNOPENABLE =
   "The stored key does not open the cloud copy, though the copy claims its salt. Nothing " +
-  "was written. Run `circal-mcp login` again; if this repeats, the payload may be damaged.";
+  "was written.";
 
 export interface CloudEnv {
   credentials: CloudCredentials;
   path: string;
   env: NodeJS.ProcessEnv;
+  persist?: (credentials: CloudCredentials) => Promise<void>;
+  loginHint?: string;
 }
 
 export function cloudStore(ctx: CloudEnv): Store {
-  const client = new CloudClient(ctx.credentials, ctx.path);
+  const persist = ctx.persist ?? ((credentials) => writeCredentials(ctx.path, credentials));
+  const loginHint = ctx.loginHint ?? "Run `circal-mcp login` again.";
+  const client = new CloudClient(ctx.credentials, persist);
   const storedSalt = base64UrlToBytes(ctx.credentials.salt);
   const storedKey = base64UrlToBytes(ctx.credentials.aesKey);
   if (!storedSalt || !storedKey) {
-    throw new Error(`${ctx.path} is damaged — run \`circal-mcp login\` to rewrite it.`);
+    throw new Error(`${ctx.path} is damaged. ${loginHint}`);
   }
   const salt = storedSalt;
   const vaultReady: Promise<Vault> = restoreKeyed(storedKey, salt).then(vaultOf);
@@ -354,13 +363,16 @@ export function cloudStore(ctx: CloudEnv): Store {
   async function openRow(row: CloudRow): Promise<MirrorContents> {
     const rowSalt = saltOf(row.payload);
     if (!rowSalt || rowSalt.length !== salt.length || !rowSalt.every((b, i) => b === salt[i])) {
-      throw new RefusalError(RESEALED_HERE);
+      throw new RefusalError(`${RESEALED_HERE} ${loginHint}`);
     }
     let text: string;
     try {
       text = await (await vaultReady).open(row.payload);
     } catch (error) {
-      if (error instanceof WrongPassphrase) throw new RefusalError(UNOPENABLE);
+      if (error instanceof WrongPassphrase)
+        throw new RefusalError(
+          `${UNOPENABLE} ${loginHint} If this repeats, the payload may be damaged.`,
+        );
       if (error instanceof UnreadablePayload)
         throw new RefusalError(
           "The cloud copy's payload is not a vault this build can read. Nothing was written.",
@@ -545,9 +557,25 @@ export async function runLogin(argv: string[], env: NodeJS.ProcessEnv): Promise<
   const code = await ask("Sign-in code (from the email): ");
   const session = await verifyCode(url, key, email, code);
 
-  // The passphrase is proven against the row before anything is written:
-  // a record that opens nothing helps nobody, and the row's own salt is the
-  // only honest thing to derive against.
+  const credentials = await completeCloudLogin({ url, key }, email, session, () =>
+    ask("Passphrase: ", true),
+  );
+  const path = credentialsPath(env);
+  await writeCredentials(path, credentials);
+
+  console.log(`\nSigned in as ${credentials.email}; the cloud copy opens.`);
+  console.log(`Credentials written to ${path} (0600 — the derived key, never the passphrase).`);
+  console.log(`\nServe it with:\n\n  circal-mcp --cloud\n`);
+}
+
+/** Prove a verified session's passphrase before either client persists authority. */
+export async function completeCloudLogin(
+  { url, key }: Project,
+  email: string,
+  session: Session,
+  getPassphrase: () => Promise<string>,
+): Promise<CloudCredentials> {
+  // Only the row's own salt can prove a passphrase before authority is persisted.
   const client = new CloudClient(
     {
       url,
@@ -560,7 +588,7 @@ export async function runLogin(argv: string[], env: NodeJS.ProcessEnv): Promise<
       refreshToken: session.refreshToken,
       expiresAt: session.expiresAt,
     },
-    credentialsPath(env),
+    async () => {},
   );
   const row = await client.fetchRow();
   if (!row) throw new Error(NO_ROW);
@@ -570,17 +598,18 @@ export async function runLogin(argv: string[], env: NodeJS.ProcessEnv): Promise<
   // Copied off the payload's own bytes, `derive`'s reason: the salt must not
   // keep the whole ciphertext alive, and the copy pins the buffer type.
   const salt = new Uint8Array(foundSalt);
-  const passphrase = await ask("Passphrase: ", true);
+  const passphrase = await getPassphrase();
   const rawKey = await deriveBits(passphrase, salt);
   try {
-    await vaultOf(await restoreKeyed(rawKey, salt)).open(row.payload);
+    const text = await vaultOf(await restoreKeyed(rawKey, salt)).open(row.payload);
+    if (!readMirrorFile(text))
+      throw new Error("the cloud payload decrypted, but not into a circal document");
   } catch (error) {
     if (error instanceof WrongPassphrase) throw new Error(LOCKED, { cause: error });
     throw error;
   }
 
-  const path = credentialsPath(env);
-  await writeCredentials(path, {
+  return {
     url,
     key,
     email: session.email || email,
@@ -590,11 +619,7 @@ export async function runLogin(argv: string[], env: NodeJS.ProcessEnv): Promise<
     accessToken: session.accessToken,
     refreshToken: session.refreshToken,
     expiresAt: session.expiresAt,
-  });
-
-  console.log(`\nSigned in as ${session.email || email}; the cloud copy opens.`);
-  console.log(`Credentials written to ${path} (0600 — the derived key, never the passphrase).`);
-  console.log(`\nServe it with:\n\n  circal-mcp --cloud\n`);
+  };
 }
 
 /** Withdraw this machine's authority now, not at the next launch — the
