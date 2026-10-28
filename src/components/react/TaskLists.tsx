@@ -13,11 +13,14 @@ import {
   Pencil,
   Plus,
   Sparkles,
+  Split,
 } from "lucide-react";
 import { colorOf, markOf, PALETTE } from "@/lib/events";
 import {
   compareTasks,
   compareTaskOrder,
+  PLANS_MAX,
+  remainingMinutes,
   taskListDescendants,
   taskListTree,
   taskState,
@@ -156,6 +159,10 @@ export default function TaskLists({ tasks, taskLists, calendars, clock, now, act
 
   function beginDrag(event: ReactPointerEvent, item: Carried) {
     if (event.button !== 0) return;
+    if (item.kind === "task" && event.target instanceof Element) {
+      const control = event.target.closest("button");
+      if (control && !control.hasAttribute("data-task-drag")) return;
+    }
     cancelDrag.current?.();
     suppressClick.current = false;
     const x0 = event.clientX;
@@ -284,6 +291,7 @@ export default function TaskLists({ tasks, taskLists, calendars, clock, now, act
   }
 
   function taskRow(task: Task, manual: boolean) {
+    const remaining = remainingMinutes(task);
     return (
       <div
         key={task.id}
@@ -291,7 +299,7 @@ export default function TaskLists({ tasks, taskLists, calendars, clock, now, act
         onPointerDown={(event) => beginDrag(event, { kind: "task", id: task.id })}
         onContextMenu={(event) => event.preventDefault()}
         className={cn(
-          "group/task relative flex min-w-0 items-center gap-0.5 rounded-[7px] select-none",
+          "group/task relative flex min-w-0 items-center gap-0.5 rounded-[7px] select-none pointer-coarse:flex-wrap",
           dropStyle(task.id),
           carried?.id === task.id && "opacity-40",
         )}
@@ -313,6 +321,7 @@ export default function TaskLists({ tasks, taskLists, calendars, clock, now, act
         </IconButton>
         <ActionPill
           label={`Edit task ${task.title}`}
+          data-task-drag
           onClick={() => actions.editTask(task.id)}
           onKeyDown={
             manual ? (event) => reorderKey(event, { kind: "task", id: task.id }) : undefined
@@ -330,17 +339,21 @@ export default function TaskLists({ tasks, taskLists, calendars, clock, now, act
                 <span className="truncate">{task.title || "Untitled"}</span>
                 {!task.done && !unplanned(task) && (
                   <span
-                    aria-label="Already planned"
+                    aria-label={remaining === 0 ? "Fully planned" : "Planned"}
                     className="ml-auto size-[5px] shrink-0 rounded-full bg-ink-3"
                   />
                 )}
               </span>
               <span className="flex min-w-0 items-center gap-1 text-[10px] text-ink-2">
-                <span className="truncate">
+                <span className="min-w-0 truncate">
                   {formatRelativeDay(new Date(task.due), now)}
                   {!task.dueAllDay && ` ${formatTimeShort(new Date(task.due), clock)}`}
-                  {task.estimate !== null && ` · ${formatDuration(task.estimate)}`}
                 </span>
+                {!task.done && remaining !== null && (
+                  <span className="min-w-0 truncate tabular-nums">
+                    {remaining > 0 ? `${formatDuration(remaining)} left` : "Fully planned"}
+                  </span>
+                )}
                 <CalendarMark
                   icon={markOf(task, calendars, true)}
                   color={colorOf(task, calendars)}
@@ -350,24 +363,37 @@ export default function TaskLists({ tasks, taskLists, calendars, clock, now, act
             </span>
           }
         />
-        {task.plans.length > 0 && (
-          <IconButton
-            label={`Unschedule ${task.title || "Untitled"}`}
-            onClick={() => store.updateTask(task.id, { plans: [] })}
-            className="size-6 opacity-0 group-hover/task:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-          >
-            <CalendarMinus size={12} strokeWidth={1.75} />
-          </IconButton>
-        )}
-        {!task.done && (
-          <IconButton
-            label={`Schedule ${task.title || "Untitled"}`}
-            onClick={() => actions.scheduleTask(task.id)}
-            className="size-6 opacity-0 group-hover/task:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-          >
-            <CalendarPlus size={12} strokeWidth={1.75} />
-          </IconButton>
-        )}
+        <div className="flex items-center gap-0.5 pointer-coarse:w-full pointer-coarse:justify-end">
+          {task.plans.length > 0 && (
+            <IconButton
+              label={`Unschedule ${task.title || "Untitled"}`}
+              onClick={() => store.updateTask(task.id, { plans: [] })}
+              className="size-6 opacity-0 group-hover/task:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+            >
+              <CalendarMinus size={12} strokeWidth={1.75} />
+            </IconButton>
+          )}
+          {!task.done && remaining !== null && remaining > 0 && task.plans.length < PLANS_MAX && (
+            <IconButton
+              label={`Split remaining work for ${task.title || "Untitled"}`}
+              title="Split remaining work into free gaps, preserving existing blocks. If all remaining work cannot fit, nothing changes."
+              aria-description="Fill free gaps with the remaining work and preserve existing blocks. If there is insufficient space for all remaining work, nothing changes."
+              onClick={() => actions.splitTask(task.id)}
+              className="size-6 opacity-0 group-hover/task:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+            >
+              <Split size={12} strokeWidth={1.75} />
+            </IconButton>
+          )}
+          {!task.done && (
+            <IconButton
+              label={`Schedule ${task.title || "Untitled"}`}
+              onClick={() => actions.scheduleTask(task.id)}
+              className="size-6 opacity-0 group-hover/task:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+            >
+              <CalendarPlus size={12} strokeWidth={1.75} />
+            </IconButton>
+          )}
+        </div>
       </div>
     );
   }

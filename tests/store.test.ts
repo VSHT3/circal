@@ -621,6 +621,29 @@ describe("task actions", () => {
     expect.soft(s.store.snapshot().tasks.every((t) => t.plans.length === 0)).toBe(true);
   });
 
+  it("applies several blocks to one partly planned task and undoes only the added work", async () => {
+    const s = await freshStore();
+    const manual = plan("2026-03-09 09:00", "2026-03-09 10:00");
+    const created = s.store.addTask(body({ estimate: 180, plans: [manual] }));
+    s.store.applyPlans([
+      { id: created.id, plan: plan("2026-03-09 11:00", "2026-03-09 12:00") },
+      { id: created.id, plan: plan("2026-03-10 09:00", "2026-03-10 10:00") },
+    ]);
+    expect(s.store.snapshot().tasks[0].plans.map((block) => block.start)).toBeInstants([
+      "2026-03-09 09:00",
+      "2026-03-09 11:00",
+      "2026-03-10 09:00",
+    ]);
+    expect(s.store.undo()).toBe(true);
+    expect(s.store.snapshot().tasks[0].plans).toEqual([manual]);
+    expect(s.store.redo()).toBe(true);
+    expect(s.store.snapshot().tasks[0].plans.map((block) => block.end)).toBeInstants([
+      "2026-03-09 10:00",
+      "2026-03-09 12:00",
+      "2026-03-10 10:00",
+    ]);
+  });
+
   it("convertTask rebuilds it as an event in one commit, id buried, one ⌘Z back", async () => {
     const s = await freshStore();
     const created = s.store.addTask(body({ title: "Essay" }));

@@ -26,8 +26,8 @@ import {
   type CalEvent,
   type Occurrence,
 } from "@/lib/events";
-import { schedule } from "@/lib/plan";
-import { readEstimate, type Task } from "@/lib/tasks";
+import { HORIZON_DAYS, schedule, splitSchedule } from "@/lib/plan";
+import { PLANS_MAX, readEstimate, remainingMinutes, type Task } from "@/lib/tasks";
 import {
   defaultCalendarId,
   dismissBackupNudge,
@@ -62,6 +62,7 @@ import {
   dayKey,
   daysBetween,
   formatRelativeDay,
+  formatDuration,
   formatTime,
   formatTimeShort,
   fromDayKey,
@@ -1656,6 +1657,46 @@ function Shell() {
         const length = target.estimate ?? settings.defaultDuration;
         const startMin = defaultStart(day, length);
         planAt(id, day, startMin, startMin + length);
+      },
+      splitTask: (id: string) => {
+        const snap = store.snapshot();
+        const target = snap.tasks.find((task) => task.id === id);
+        if (!target || target.done) return;
+        const remaining = remainingMinutes(target);
+        if (remaining === null) {
+          notify("Add an estimate before splitting this task");
+          return;
+        }
+        if (remaining === 0) {
+          notify("This task is already fully planned");
+          return;
+        }
+        if (target.plans.length >= PLANS_MAX) {
+          notify("This task has no room for more blocks");
+          return;
+        }
+        const all = [...snap.events, ...Object.values(snap.feeds).flat()];
+        const from = new Date(Math.max(startOfDay(day).getTime(), Date.now()));
+        const { placements } = splitSchedule(
+          target,
+          snap.tasks,
+          all,
+          snap.calendars,
+          { from: snap.settings.wakingFrom, to: snap.settings.wakingTo },
+          from,
+        );
+        if (placements.length === 0) {
+          notify(
+            `${formatDuration(remaining)} does not fit before the deadline within ${HORIZON_DAYS} days. No blocks changed.`,
+          );
+          return;
+        }
+        store.applyPlans(placements);
+        cue("created", channels);
+        const first = new Date(placements[0].plan.start);
+        notify(
+          `Planned “${target.title || "Untitled"}” in ${placements.length} block${placements.length === 1 ? "" : "s"} · from ${formatRelativeDay(first)} ${formatTimeShort(first, snap.settings.clock)}`,
+        );
       },
       dragTask: (id: string) => setDragTaskId(id),
       fillFreeTime: () => fillFreeTime(),

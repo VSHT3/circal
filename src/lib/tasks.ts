@@ -191,16 +191,16 @@ export function readPlans(value: unknown): Plan[] {
 /* ---------------------------- derived answers ------------------------------ */
 
 /** The total the plans cover, in whole minutes. */
-export function plannedMinutes(task: Task): number {
+export function plannedMinutes(task: Pick<Task, "plans">): number {
   return Math.round(task.plans.reduce((sum, plan) => sum + (plan.end - plan.start), 0) / 60_000);
 }
 
-/**
- * Whether this task still needs time on the clock: no plans at all, or plans
- * totalling less than the estimate. This is what the sidebar marks and what
- * auto-schedule feeds on. A task with plans and no estimate is planned —
- * there is no target for the plans to fall short of.
- */
+/** Work still needing a plan; without an estimate there is no target. */
+export function remainingMinutes(task: Pick<Task, "estimate" | "plans">): number | null {
+  return task.estimate === null ? null : Math.max(0, task.estimate - plannedMinutes(task));
+}
+
+/** Partial booking stays visible; automatic scheduling separately requires zero plans. */
 export function unplanned(task: Task): boolean {
   if (task.plans.length === 0) return true;
   return task.estimate !== null && plannedMinutes(task) < task.estimate;

@@ -135,6 +135,8 @@ export interface ShellActions {
    * nothing to drag onto.
    */
   scheduleTask: (id: string) => void;
+  /** Explicitly fill this task's remaining estimate across free gaps, preserving existing blocks. */
+  splitTask: (id: string) => void;
   /**
    * The drag itself: a sidebar row picked up, named by id. The row only ever
    * starts it — the dial's window listeners carry the ghost, `App` clears it

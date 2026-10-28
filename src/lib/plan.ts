@@ -1,15 +1,15 @@
 /* ------------------------------------------------------------------ *
  * Auto-schedule: the drag performed by the app (TASKS.md §9).
  *
- * One pure function, nothing written. It reads exactly what the dial
+ * Pure placement helpers, nothing written. They read exactly what the dial
  * reads — `dayAgenda` over the same lists, `freeGaps` against the same
  * waking window — so a placement can never land where the face shows
  * time already spoken for. The caller commits the result through
  * `store.applyPlans`, one commit, one ⌘Z.
  * ------------------------------------------------------------------ */
 
-import { dayAgenda, freeGaps, type CalEvent, type Calendar } from "./events";
-import { compareTasks, type Plan, type Task } from "./tasks";
+import { dayAgenda, freeGaps, taskOccurrences, type CalEvent, type Calendar } from "./events";
+import { compareTasks, PLANS_MAX, remainingMinutes, type Plan, type Task } from "./tasks";
 import { addDays, atMinutes, daysBetween, minutesOfDay, startOfDay } from "./time";
 
 /** One placement the run decided on — `store.applyPlans`' own input shape. */
@@ -20,8 +20,8 @@ export interface Placement {
 
 export interface ScheduleResult {
   placements: Placement[];
-  /** Candidates the horizon had no room for: no gap long enough inside
-   *  waking hours that ends before the task's own deadline. The caller
+  /** Candidates the horizon had no room for: too little free time inside
+   *  waking hours before the task's deadline, or too few plan slots. The caller
    *  says so — a silent miss is indistinguishable from a bug. */
   unplaced: Task[];
 }
@@ -110,4 +110,94 @@ export function schedule(
   }
 
   return { placements, unplaced };
+}
+
+/**
+ * Explicitly fill one task's remaining estimate without moving its plans.
+ * Nothing is returned until the whole remainder fits, including the plan cap.
+ */
+export function splitSchedule(
+  task: Task,
+  tasks: Task[],
+  events: CalEvent[],
+  calendars: Calendar[],
+  waking: { from: number; to: number },
+  from: Date,
+  horizonDays: number = HORIZON_DAYS,
+): ScheduleResult {
+  const remaining = remainingMinutes(task);
+  if (task.done || remaining === null || remaining === 0) return { placements: [], unplaced: [] };
+  const slots = PLANS_MAX - task.plans.length;
+  if (slots <= 0) return { placements: [], unplaced: [task] };
+
+  const first = startOfDay(from);
+  const dueDay = daysBetween(first, startOfDay(new Date(task.due)));
+  const lastDay = Math.min(horizonDays - 1, dueDay);
+  const working = [...tasks.filter((t) => t.id !== task.id), task];
+  const ownCalendarHidden = calendars.some(
+    (calendar) => calendar.id === task.calendarId && !calendar.visible,
+  );
+  const gaps: Plan[] = [];
+
+  for (let i = 0; i <= lastDay; i++) {
+    const day = addDays(first, i);
+    const midnight = day.getTime();
+    const dayEnd = addDays(day, 1).getTime();
+    // The shared busy rules run in elapsed minutes here: a DST hour is real work.
+    const occurrences = dayAgenda(events, calendars, day, working).all;
+    // Hiding a calendar must not make the selected task overlap its own existing work.
+    if (ownCalendarHidden) occurrences.push(...taskOccurrences([task], [], day));
+    const agenda = occurrences.map((occ) => ({
+      ...occ,
+      startMin: Math.max(0, (occ.start.getTime() - midnight) / 60_000),
+      endMin: (Math.min(dayEnd, occ.end.getTime()) - midnight) / 60_000,
+    }));
+    const floor = Math.max(
+      atMinutes(day, waking.from).getTime(),
+      i === 0 ? from.getTime() : midnight,
+    );
+    const ceiling = Math.min(
+      atMinutes(day, waking.to).getTime(),
+      !task.dueAllDay && i === dueDay ? task.due : Infinity,
+    );
+    for (const gap of freeGaps(
+      agenda,
+      1,
+      (floor - midnight) / 60_000,
+      (ceiling - midnight) / 60_000,
+    )) {
+      const earliest = Math.ceil((midnight + gap.start * 60_000) / 60_000) * 60_000;
+      const minute = minutesOfDay(new Date(earliest));
+      const start = earliest + ((STEP - (minute % STEP)) % STEP) * 60_000;
+      const end = midnight + gap.end * 60_000;
+      if (end > start) gaps.push({ start, end });
+    }
+  }
+
+  let plans = splitPlans(gaps, remaining, slots);
+  // A later large gap can satisfy the cap when the earliest small gaps cannot.
+  if (!plans && gaps.length > slots) {
+    plans =
+      splitPlans(
+        [...gaps].sort((a, b) => b.end - b.start - (a.end - a.start) || a.start - b.start),
+        remaining,
+        slots,
+      )?.sort((a, b) => a.start - b.start) ?? null;
+  }
+  return plans
+    ? { placements: plans.map((plan) => ({ id: task.id, plan })), unplaced: [] }
+    : { placements: [], unplaced: [task] };
+}
+
+function splitPlans(gaps: Plan[], remaining: number, slots: number): Plan[] | null {
+  const plans: Plan[] = [];
+  for (const gap of gaps) {
+    const minutes = Math.min(remaining, Math.floor((gap.end - gap.start) / 60_000));
+    if (minutes < Math.min(STEP, remaining)) continue;
+    if (plans.length === slots) break;
+    plans.push({ start: gap.start, end: gap.start + minutes * 60_000 });
+    remaining -= minutes;
+    if (remaining === 0) return plans;
+  }
+  return null;
 }

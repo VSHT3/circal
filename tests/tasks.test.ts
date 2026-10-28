@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { at, ms, plan, task, taskList } from "./helpers";
 import {
-  DUE_SOON_DAYS,
   ESTIMATE_MAX,
   PLANS_MAX,
   compareTasks,
@@ -10,6 +9,7 @@ import {
   readEstimate,
   readPlans,
   readPriority,
+  remainingMinutes,
   scoreTask,
   scoreTaskBy,
   taskState,
@@ -99,7 +99,7 @@ describe("plannedMinutes and unplanned", () => {
     expect.soft(unplanned(task({ estimate: 60 }))).toBe(true);
   });
 
-  it("plans short of the estimate are still unplanned — the sidebar's mark and the scheduler's feed", () => {
+  it("plans short of the estimate still need time on the clock", () => {
     const short = task({ estimate: 120, plans: [plan("2026-03-09 09:00", "2026-03-09 10:00")] });
     expect.soft(unplanned(short)).toBe(true);
     expect.soft(unplanned({ ...short, estimate: 60 })).toBe(false);
@@ -109,6 +109,34 @@ describe("plannedMinutes and unplanned", () => {
     expect(
       unplanned(task({ estimate: null, plans: [plan("2026-03-09 09:00", "2026-03-09 09:30")] })),
     ).toBe(false);
+  });
+});
+
+describe("remainingMinutes", () => {
+  it("subtracts planned time without requiring a saved task", () => {
+    const plans = [
+      plan("2026-03-09 09:00", "2026-03-09 09:30"),
+      plan("2026-03-10 09:00", "2026-03-10 09:15"),
+    ];
+    expect.soft(remainingMinutes({ estimate: 90, plans })).toBe(45);
+    expect.soft(remainingMinutes({ estimate: 45, plans })).toBe(0);
+    expect(remainingMinutes({ estimate: 30, plans })).toBe(0);
+  });
+
+  it("distinguishes no estimate from no remaining work", () => {
+    const plans = [plan("2026-03-09 09:00", "2026-03-09 09:30")];
+    expect.soft(remainingMinutes({ estimate: null, plans })).toBeNull();
+    expect.soft(remainingMinutes({ estimate: null, plans: [] })).toBeNull();
+    expect.soft(remainingMinutes({ estimate: 0, plans: [] })).toBe(0);
+    expect(remainingMinutes({ estimate: 20, plans: [] })).toBe(20);
+  });
+
+  it("uses rounded elapsed duration, including work across spring-forward", () => {
+    const plans = [plan("2026-03-29 01:30", "2026-03-29 03:30")];
+    expect.soft(plannedMinutes({ plans })).toBe(60);
+    expect(remainingMinutes({ estimate: 90, plans })).toBe(30);
+    const partial = [{ start: ms("2026-03-30 09:00"), end: ms("2026-03-30 09:00") + 89_000 }];
+    expect(remainingMinutes({ estimate: 10, plans: partial })).toBe(9);
   });
 });
 
@@ -150,10 +178,6 @@ describe("taskState", () => {
     },
   ])("$name", ({ over, want }) => {
     expect.soft(taskState(task(over), now)).toBe(want);
-  });
-
-  it("the window is DUE_SOON_DAYS — the sidebar's groups read this one number", () => {
-    expect(DUE_SOON_DAYS).toBe(7);
   });
 });
 

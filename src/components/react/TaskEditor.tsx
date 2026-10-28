@@ -12,11 +12,19 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useState } from "react";
 import { X, Clock as ClockIcon } from "lucide-react";
-import { ESTIMATE_MAX, taskListTree, type Plan, type Task } from "@/lib/tasks";
+import {
+  ESTIMATE_MAX,
+  plannedMinutes,
+  remainingMinutes,
+  taskListTree,
+  type Plan,
+  type Task,
+} from "@/lib/tasks";
 import { PALETTE, colorOf } from "@/lib/events";
 import {
   atMinutes,
   dayKey,
+  formatDuration,
   formatRelativeDay,
   formatTimeShort,
   fromDayKey,
@@ -92,6 +100,11 @@ export default function TaskEditor({
   /** What `""` falls back to, so the swatch row can say what "follow the
    *  calendar" currently means. */
   const calendarColor = calendars.find((c) => c.id === calendarId)?.color ?? PALETTE[0];
+  const planned = plannedMinutes({ plans });
+  const remaining = remainingMinutes({ estimate, plans });
+  const planFeedback = `${formatDuration(planned)} planned · ${
+    remaining === null ? "No estimate" : `${formatDuration(remaining)} left`
+  }`;
 
   function draft(): Omit<Task, "id" | "updatedAt"> {
     return {
@@ -213,15 +226,22 @@ export default function TaskEditor({
               {/* `0` is the field's spelling of "no idea": a zero-minute
                   estimate estimates nothing, and null must stay reachable —
                   the auto-scheduler skips what it cannot size. */}
-              <NumberField
-                label="Estimate in minutes"
-                value={estimate ?? 0}
-                min={0}
-                max={ESTIMATE_MAX}
-                suffix="min"
-                onChange={(next) => setEstimate(next > 0 ? next : null)}
-              />
-              {estimate === null && <span className="label text-ink-3">No idea yet</span>}
+              <span className="flex min-w-0 flex-col gap-1 py-1.5">
+                <span className="flex items-center gap-2">
+                  <NumberField
+                    label="Estimate in minutes"
+                    value={estimate ?? 0}
+                    min={0}
+                    max={ESTIMATE_MAX}
+                    suffix="min"
+                    onChange={(next) => setEstimate(next > 0 ? next : null)}
+                  />
+                  {estimate === null && <span className="label text-ink-3">No idea yet</span>}
+                </span>
+                {plans.length === 0 && estimate !== null && (
+                  <span className="caption text-[11px] tabular-nums">{planFeedback}</span>
+                )}
+              </span>
             </Row>
 
             <Row label="Priority">
@@ -283,6 +303,7 @@ export default function TaskEditor({
             {plans.length > 0 && (
               <Row label="Planned" align="top">
                 <span className="flex w-full min-w-0 flex-col gap-1">
+                  <span className="caption text-[11px] tabular-nums">{planFeedback}</span>
                   {plans.map((plan, index) => (
                     <span
                       key={`${plan.start}-${index}`}

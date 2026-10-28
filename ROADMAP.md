@@ -16,19 +16,6 @@ the parent zone by itself.
 
 ---
 
-## Tier 3 · Tasks (weeks) — TASKS.md, staged as written
-
-The big rock and the "proper calendar" gap: deadline, estimate and planned time as
-three numbers, drag a row onto the rim, auto-schedule into free gaps. Ship in the
-spec's five stages; 1–3 (model, sidebar + editor, face) are the value, 4–5 (drag,
-auto-schedule) the delight. Two amendments to the spec:
-
-- §11's MCP tools route through the `Store` seam, so they serve the file and the
-  cloud row alike without knowing which.
-- IDEAS #3 (day-shape templates) folds into stage 5 rather than shipping alone —
-  it exists to feed auto-schedule's `freeGaps`, and building it earlier is building
-  an input with no consumer.
-
 ## Tier 4 · Spread the product (parallel-friendly)
 
 - **WebMCP, natively.** A new browser standard (`document.modelContext`,
@@ -55,8 +42,7 @@ auto-schedule) the delight. Two amendments to the spec:
 
 ## Tier 6 · Chores basket
 
-Settings cleanup pass · mark pinning · IDEAS #10 day notes, re-evaluated
-after tasks land (a task's own notes may eat the demand) · **a sitemap**
+Settings cleanup pass · mark pinning · **a sitemap**
 (`@astrojs/sitemap`, four pages — worthless alone, worth one line when `/tour/`
 gives crawlers something to find) · a hand-crafted-blob crash: valid JSON in
 `circal.v1` with fields no real build ever omitted takes the dial into the

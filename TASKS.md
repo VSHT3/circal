@@ -1,9 +1,34 @@
 # Tasks: a list you can drag onto the day
 
-**Status:** built, all five stages shipped (2026-08-29). Written from a brainstorm
-on 2026-08-20. Where the build deviated, `docs/agent/dial.md` §Tasks records it:
-no migration (no users), `taskOccurrences` in `events.ts`, one completing verb in
-MCP (`toggle_done`, no `complete_task`), no legacy `X-CIRCAL-TASK` read.
+**Status:** all five implementation stages shipped (2026-08-29), with later
+task lists, remaining-work feedback and explicit split scheduling. Current
+implementation rules live in `docs/agent/dial.md` §Tasks; user instructions
+live in `README.md` §Tasks.
+
+## Current behavior
+
+- Tasks have separate deadlines, optional estimates, priorities, completion
+  state and multiple planned blocks. Nested task lists are independent of
+  calendar membership. Tasks still require a due date and do not repeat.
+- Automatic scheduling handles only sized tasks with no plans. It never
+  moves or tops up existing blocks. The horizon is fourteen local days.
+- Explicit **Split remaining work** fills one task's remaining estimate
+  across free gaps without moving its existing plans. It commits once only
+  when all remaining work fits before the deadline within the horizon and
+  `PLANS_MAX`. Starts are quarter-aligned; blocks are at least fifteen minutes
+  except a shorter final remainder. Durations count elapsed minutes across DST.
+- Sidebar rows show remaining work; the editor derives planned and remaining
+  minutes from its current draft. A full estimate being booked is not completion.
+- Tasks travel in JSON backups, mirror/cloud sync, MCP and ICS `VTODO`.
+  There was no legacy migration or `X-CIRCAL-TASK` compatibility reader.
+  `taskOccurrences` lives in `events.ts`, and MCP completes via `toggle_done`.
+
+## Original design notes (historical)
+
+The sections below preserve the original proposal and its rationale, including
+superseded shapes, exclusions and implementation steps. They are not an open
+backlog or the current API contract. In particular, task lists and explicit
+split scheduling have shipped; the automatic scheduler still leaves plans alone.
 
 **The open question, resolved by default.** The one thing left undecided in the
 conversation was whether a task may exist with no date at all. This spec takes

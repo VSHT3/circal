@@ -108,21 +108,39 @@ never how many days there are.
 
 ## Tasks
 
-A dated task is an event with no width, so it needs no second model: `⇧⌘N`, or
-the **Task** switch in any editor, collapses the Time row to one field and the
-Date row to one day. On the face it is a pip on the rim at the minute it is
-due — the honest shape for a moment, where an arc would be lying about a
-duration nobody gave it — and it takes no lane, so it never pushes a meeting
-inwards to make room for itself.
+Create a task with `⇧⌘N` or the sidebar's **New task** button. Give it a due
+date, optionally a due time, an estimate in minutes, and a priority. Tasks have
+their own records: a deadline says when work must be finished, and planned
+blocks say when you intend to do it.
 
-Tick it off from the middle of the face: the row carries a mark at its end,
-the name goes through, and the pip on the rim empties out. Filled while it
-stands, hollow once it is done, on both surfaces. A repeating task is ticked
-one occurrence at a time — this Monday, not every Monday — and `⌘Z` undoes a
-tick like any other edit.
+The sidebar groups tasks into **Overdue**, **Due soon**, **Later** and **Done**.
+You can also organise them into nested task lists, independent of calendars.
+A row shows how much of its estimate still needs a block; **Fully planned**
+means the booked blocks cover the estimate, not that the task is complete.
+The editor shows both planned and remaining minutes, including unsaved changes.
 
-There is no inbox and there are no undated tasks. A to-do list with no day on
-it is a different product wearing this one as a skin.
+Drag a task onto the dial to place a block, or onto a day in Week view to use
+its first suitable free gap. **Schedule** beside the task is the keyboard and
+touch alternative. A plan draws as an arc with a completion pip; a timed
+deadline without a plan that day draws as a pip alone. An all-day deadline
+does not draw a timed mark.
+
+**Fill free time** plans tasks with an estimate and no existing blocks, inside
+your waking hours and before their deadlines, looking up to fourteen days ahead.
+It does not move or add to work you already planned. The optional
+**Auto-schedule** setting runs the same rule on load and when a task arrives.
+
+For fragmented days, use **Split remaining work** beside one task. It books
+only the unplanned part of its estimate across free gaps from the selected day
+(never before now), preserving existing blocks. Blocks start on quarter hours
+and last at least fifteen minutes, except a shorter final remainder. The whole
+remainder must fit before the deadline within fourteen days and the task's
+32-block limit; otherwise nothing changes. One `⌘Z` removes the whole split.
+
+Tick a task in the sidebar or on the face to finish it. Its arcs become hollow;
+`⌘Z` restores the previous state. Tasks currently require a due date and do not
+repeat. JSON backups and sync preserve them; ICS uses `VTODO`, which some
+calendar apps do not display. Subscriptions do not import tasks.
 
 ## Reminders
 

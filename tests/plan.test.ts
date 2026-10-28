@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { at, calendar, event, ms, plan, task } from "./helpers";
-import { DEFAULT_WAKING } from "@/lib/events";
-import { schedule } from "@/lib/plan";
+import { DEFAULT_WAKING, type CalEvent } from "@/lib/events";
+import { schedule, splitSchedule } from "@/lib/plan";
+import { PLANS_MAX, plannedMinutes, type Task } from "@/lib/tasks";
 
 const cal = calendar();
 
@@ -155,5 +156,202 @@ describe("schedule: hidden calendars", () => {
     // dial's gaps and a shared link's slots ignore it too, so a placement
     // must not disagree with the face the user was shown.
     expect(out.placements[0].plan.start).toBe(ms("2026-03-09 08:00"));
+  });
+});
+
+describe("splitSchedule", () => {
+  const split = (
+    t: Task,
+    events: CalEvent[] = [],
+    tasks = [t],
+    from = MONDAY,
+    waking = { from: 8 * 60, to: 11 * 60 },
+    horizon = 1,
+  ) => splitSchedule(t, tasks, events, [cal], waking, from, horizon);
+
+  it("uses fragmented gaps that cannot hold a contiguous estimate", () => {
+    const t = task({ due: "2026-03-09 11:00", estimate: 90 });
+    const meetings = [
+      event({ start: "2026-03-09 08:30", end: "2026-03-09 09:00" }),
+      event({ start: "2026-03-09 09:45", end: "2026-03-09 10:30" }),
+    ];
+    const { placements, unplaced } = split(t, meetings);
+    expect.soft(unplaced).toEqual([]);
+    expect
+      .soft(placements.map((p) => p.plan.start))
+      .toBeInstants(["2026-03-09 08:00", "2026-03-09 09:00", "2026-03-09 10:30"]);
+    expect
+      .soft(placements.map((p) => p.plan.end))
+      .toBeInstants(["2026-03-09 08:30", "2026-03-09 09:45", "2026-03-09 10:45"]);
+    expect(placements.every((p) => p.id === t.id)).toBe(true);
+  });
+
+  it("only fills remaining work, preserving every manual plan and other task", () => {
+    const manual = plan("2026-03-09 08:00", "2026-03-09 08:30");
+    const t = task({ due: "2026-03-09 11:00", estimate: 90, plans: [manual] });
+    const other = task({ plans: [plan("2026-03-09 09:00", "2026-03-09 09:30")] });
+    const before = structuredClone([t, other]);
+    const { placements, unplaced } = split(t, [], [t, other]);
+    expect.soft(unplaced).toEqual([]);
+    expect
+      .soft(placements.map((p) => p.plan.start))
+      .toBeInstants(["2026-03-09 08:30", "2026-03-09 09:30"]);
+    expect
+      .soft(placements.map((p) => p.plan.end))
+      .toBeInstants(["2026-03-09 09:00", "2026-03-09 10:00"]);
+    expect.soft(plannedMinutes({ plans: placements.map((p) => p.plan) })).toBe(60);
+    expect.soft([t, other]).toEqual(before);
+    expect(t.plans[0]).toBe(manual);
+    const after = { ...t, plans: [...t.plans, ...placements.map((p) => p.plan)] };
+    expect(split(after, [], [after, other])).toEqual({ placements: [], unplaced: [] });
+  });
+
+  it("never books over the selected task's own blocks when its calendar is hidden", () => {
+    const manual = plan("2026-03-09 08:00", "2026-03-09 09:00");
+    const t = task({
+      calendarId: cal.id,
+      due: "2026-03-09 11:00",
+      estimate: 120,
+      plans: [manual],
+    });
+    const { placements } = splitSchedule(
+      t,
+      [t],
+      [],
+      [{ ...cal, visible: false }],
+      { from: 8 * 60, to: 11 * 60 },
+      MONDAY,
+      1,
+    );
+    expect(placements[0].plan.start).toBeSameInstantAs("2026-03-09 09:00");
+    expect(placements[0].plan.end).toBeSameInstantAs("2026-03-09 10:00");
+    expect(t.plans).toEqual([manual]);
+  });
+
+  it("returns no partial placements when the horizon has insufficient room", () => {
+    const t = task({ due: "2026-03-10 11:00", estimate: 90 });
+    const meeting = event({ start: "2026-03-09 08:30", end: "2026-03-09 10:30" });
+    expect(split(t, [meeting])).toEqual({ placements: [], unplaced: [t] });
+    expect(t.plans).toEqual([]);
+  });
+
+  it("starts on the next quarter after now and ends by a timed deadline", () => {
+    const t = task({ due: "2026-03-09 09:10", estimate: 40 });
+    const meeting = event({ start: "2026-03-09 08:45", end: "2026-03-09 09:00" });
+    const { placements, unplaced } = split(t, [meeting], [t], at("2026-03-09 08:01"));
+    expect.soft(unplaced).toEqual([]);
+    expect
+      .soft(placements.map((p) => p.plan.start))
+      .toBeInstants(["2026-03-09 08:15", "2026-03-09 09:00"]);
+    expect(placements.map((p) => p.plan.end)).toBeInstants([
+      "2026-03-09 08:45",
+      "2026-03-09 09:10",
+    ]);
+    expect(split({ ...t, estimate: 41 }, [meeting], [t], at("2026-03-09 08:01"))).toEqual({
+      placements: [],
+      unplaced: [{ ...t, estimate: 41 }],
+    });
+  });
+
+  it("skips sub-quarter fragments unless they finish the remaining work", () => {
+    const t = task({ due: "2026-03-09 09:00", estimate: 20 });
+    const meetings = [
+      event({ start: "2026-03-09 08:10", end: "2026-03-09 08:15" }),
+      event({ start: "2026-03-09 08:30", end: "2026-03-09 08:45" }),
+    ];
+    const { placements } = split(t, meetings);
+    expect
+      .soft(placements.map((p) => p.plan.start))
+      .toBeInstants(["2026-03-09 08:15", "2026-03-09 08:45"]);
+    expect(placements.map((p) => p.plan.end)).toBeInstants([
+      "2026-03-09 08:30",
+      "2026-03-09 08:50",
+    ]);
+  });
+
+  it.each([
+    { name: "absent estimate", estimate: null, done: false, plans: [] },
+    { name: "zero estimate", estimate: 0, done: false, plans: [] },
+    { name: "done", estimate: 30, done: true, plans: [] },
+    {
+      name: "fully planned",
+      estimate: 30,
+      done: false,
+      plans: [plan("2026-03-09 08:00", "2026-03-09 08:30")],
+    },
+    {
+      name: "overplanned",
+      estimate: 20,
+      done: false,
+      plans: [plan("2026-03-09 08:00", "2026-03-09 08:30")],
+    },
+  ])("ignores $name tasks without reporting a failure", ({ name: _name, ...over }) => {
+    expect(split(task(over))).toEqual({ placements: [], unplaced: [] });
+  });
+
+  it("refuses extra plans at the cap rather than returning plans a store would truncate", () => {
+    const t = task({
+      due: "2026-03-09 11:00",
+      estimate: PLANS_MAX + 30,
+      plans: Array.from({ length: PLANS_MAX }, (_, i) => ({
+        start: ms("2026-03-08 08:00") + i * 60_000,
+        end: ms("2026-03-08 08:00") + (i + 1) * 60_000,
+      })),
+    });
+    expect(split(t)).toEqual({ placements: [], unplaced: [t] });
+  });
+
+  it("can use the last permitted plan, skipping fragments if a later gap fits", () => {
+    const t = task({
+      due: "2026-03-09 11:00",
+      estimate: PLANS_MAX - 1 + 60,
+      plans: Array.from({ length: PLANS_MAX - 1 }, (_, i) => ({
+        start: ms("2026-03-08 08:00") + i * 60_000,
+        end: ms("2026-03-08 08:00") + (i + 1) * 60_000,
+      })),
+    });
+    const meeting = event({ start: "2026-03-09 08:30", end: "2026-03-09 09:00" });
+    const { placements, unplaced } = split(t, [meeting]);
+    expect.soft(unplaced).toEqual([]);
+    expect.soft(placements).toHaveLength(1);
+    expect.soft(placements[0].plan.start).toBeSameInstantAs("2026-03-09 09:00");
+    expect(placements[0].plan.end).toBeSameInstantAs("2026-03-09 10:00");
+    const walls = [meeting, event({ start: "2026-03-09 09:30", end: "2026-03-09 11:00" })];
+    expect(split(t, walls)).toEqual({ placements: [], unplaced: [t] });
+  });
+
+  it("shares free-event and travel busy rules with automatic scheduling", () => {
+    const t = task({ due: "2026-03-09 11:00", estimate: 60 });
+    const meetings = [
+      event({ start: "2026-03-09 08:00", end: "2026-03-09 11:00", free: true }),
+      event({ start: "2026-03-09 08:45", end: "2026-03-09 09:30", travel: 30 }),
+    ];
+    const { placements } = split(t, meetings);
+    expect
+      .soft(placements.map((p) => p.plan.start))
+      .toBeInstants(["2026-03-09 08:00", "2026-03-09 09:30"]);
+    expect(placements.map((p) => p.plan.end)).toBeInstants([
+      "2026-03-09 08:15",
+      "2026-03-09 10:15",
+    ]);
+  });
+
+  it("allows the whole all-day due date but never the following day", () => {
+    const t = task({ due: "2026-03-09 00:00", dueAllDay: true, estimate: 30 });
+    const { placements, unplaced } = split(t, [], [t], at("2026-03-09 10:15"));
+    expect.soft(unplaced).toEqual([]);
+    expect.soft(placements[0].plan.start).toBeSameInstantAs("2026-03-09 10:15");
+    expect.soft(placements[0].plan.end).toBeSameInstantAs("2026-03-09 10:45");
+    expect(split(t, [], [t], at("2026-03-10 08:00"))).toEqual({
+      placements: [],
+      unplaced: [t],
+    });
+  });
+
+  it("does not round a just-passed quarter back into the past", () => {
+    const t = task({ due: "2026-03-09 11:00", estimate: 15 });
+    const now = new Date(ms("2026-03-09 08:15") + 1);
+    const { placements } = split(t, [], [t], now);
+    expect(placements[0].plan.start).toBeSameInstantAs("2026-03-09 08:30");
   });
 });
