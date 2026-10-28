@@ -31,6 +31,10 @@ second writer would.
 
 ## Claude Desktop extension
 
+Download [circal.mcpb](https://circal.day/downloads/circal.mcpb), or select
+Claude Desktop on the [assistant setup page](https://circal.day/assistant/)
+for connection instructions.
+
 Build the local installer from this checkout:
 
 ```sh

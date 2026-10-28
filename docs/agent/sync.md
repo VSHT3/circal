@@ -41,6 +41,7 @@
 - Saved extension authority is encrypted at `~/.circal/desktop/cloud.enc`, bound to its email and deployment configuration. Token rotation uses the same encrypted persistence callback. The CLI retains its separate `cloud.json` behavior.
 - `disconnect_cloud` consumes pending sign-in state and removes local authority without touching the cloud row. Opaque one-use form state stays in memory; neither credentials nor passphrases belong in MCP arguments, results or request state.
 - `pnpm build:mcpb` fully bundles the local server and dependency notices, validates the generated manifest, and packs `mcp/dist/circal.mcpb`. Its version comes from `mcp/package.json`. No browser imports or Worker routes are added.
+- The website build packages the extension before Astro prerenders `/downloads/circal.mcpb` as a static asset. `/assistant/` shows extension setup for Claude Desktop and manual client setup otherwise. Keep deployment and native build commands going through `pnpm build` so the download never depends on a leftover local artifact.
 
 ## The cloud row
 

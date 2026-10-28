@@ -107,7 +107,7 @@ const examples = [
             </IconButton>
           </div>
         </div>
-        <div data-file-only hidden class="setup-row border-t border-hairline">
+        <div id="mirror-path-row" data-file-only hidden class="setup-row border-t border-hairline">
           <div>
             <p class="text-[14px] text-ink">Mirror file path</p><p
               class="mt-1 text-[13px] text-ink-2"
@@ -136,7 +136,7 @@ const examples = [
       >
       </aside>
 
-      <p class="mt-5 text-[13px] leading-[1.7] text-ink-2">
+      <p id="manual-requirements" class="mt-5 text-[13px] leading-[1.7] text-ink-2">
         Requires <a
           href="https://nodejs.org/en/download"
           class="text-ink underline decoration-hairline underline-offset-4"
@@ -151,7 +151,49 @@ const examples = [
         </p></noscript
       >
 
-      <section class="mt-12" aria-labelledby="steps-heading">
+      <section id="desktop-extension" hidden class="mt-12" aria-labelledby="desktop-heading">
+        <div
+          class="flex flex-wrap items-center justify-between gap-4 border-b border-hairline pb-5"
+        >
+          <h2 id="desktop-heading" class="text-[20px] font-medium tracking-[-0.025em] text-ink">
+            Install the Claude Desktop extension
+          </h2>
+          <a href="/downloads/circal.mcpb" download="circal.mcpb" class="setup-link text-[14px]">
+            Download circal.mcpb ↓
+          </a>
+        </div>
+        <p class="setup-copy mt-5">
+          Open the downloaded file with Claude Desktop, review the permissions, and install it.
+          Desktop includes Node. You do not need a terminal or JSON configuration.
+        </p>
+        <div data-cloud-only class="mt-5">
+          <p class="setup-copy">
+            First enable Cloud in <a href="/" class="setup-link">circal Settings</a> and let your calendar
+            finish uploading. In the extension settings, leave Mirror file path empty and enter your cloud
+            email and existing encryption passphrase.
+          </p>
+          <p class="setup-copy mt-3">
+            Ask Claude to connect circal using <code>connect_cloud</code>, then enter the emailed
+            sign-in code in its form. Keep your passphrase in extension settings, never chat.
+            Desktop stores the sensitive setting securely; the local session file is encrypted.
+          </p>
+        </div>
+        <div data-file-only hidden class="mt-5">
+          <p class="setup-copy">
+            Connect a JSON file in <a href="/" class="setup-link">circal Settings → Mirror</a>, then
+            enter its absolute path in the extension's Mirror file path setting. Leave the cloud
+            fields empty. The macOS app's default mirror is
+            <code class="break-all">~/Library/Application Support/circal/calendar.json</code>;
+            replace <code>~</code> with your home directory.
+          </p>
+        </div>
+        <p class="setup-copy mt-5">
+          Ask Claude to call <code>sync_status</code> and check the transport, timezone and record counts
+          before making changes. The extension runs locally and does not connect Claude.ai.
+        </p>
+      </section>
+
+      <section id="manual-setup" class="mt-12" aria-labelledby="steps-heading">
         <div
           class="flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-5"
         >
@@ -548,6 +590,12 @@ const examples = [
       root!.querySelectorAll<HTMLElement>("[data-requires-local]").forEach((element) => {
         element.hidden = !selected.supported;
       });
+      const desktop = selected.value === "claude-desktop";
+      root!.querySelector<HTMLElement>("#desktop-extension")!.hidden = !desktop;
+      root!.querySelector<HTMLElement>("#manual-setup")!.hidden = desktop;
+      root!.querySelector<HTMLElement>("#manual-requirements")!.hidden = desktop;
+      root!.querySelector<HTMLElement>("#mirror-path-row")!.hidden =
+        desktop || !file || !selected.supported;
       const limitation = root!.querySelector<HTMLElement>("#client-limitation")!;
       limitation.hidden = !selected.limitation;
       limitation.textContent = selected.limitation ?? "";

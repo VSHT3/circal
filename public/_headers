@@ -19,3 +19,8 @@
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+
+/downloads/circal.mcpb
+  Content-Type: application/octet-stream
+  Content-Disposition: attachment; filename="circal.mcpb"
+  Cache-Control: public, max-age=0, must-revalidate

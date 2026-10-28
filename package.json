@@ -9,11 +9,11 @@
     "node": ">=22.22.3"
   },
   "scripts": {
-    "dev": "astro dev",
-    "build": "astro build",
+    "dev": "\"$npm_execpath\" run build:mcpb && astro dev",
+    "build": "\"$npm_execpath\" run build:mcpb && astro build",
     "preview": "astro preview",
-    "deploy": "astro build && wrangler deploy",
-    "dev:worker": "astro build && wrangler dev",
+    "deploy": "\"$npm_execpath\" run build && wrangler deploy",
+    "dev:worker": "\"$npm_execpath\" run build && wrangler dev",
     "astro": "astro",
     "check": "astro check",
     "format": "prettier --write . --cache",
@@ -24,9 +24,9 @@
     "build:mcp": "esbuild mcp/index.ts --bundle --platform=node --format=esm --target=node22 --outfile=mcp/dist/circal-mcp.mjs --external:@modelcontextprotocol/server --external:zod --external:@supabase/supabase-js --alias:@=./src",
     "build:mcpb": "node mcp/build-extension.mjs",
     "mcp": "\"$npm_execpath\" run build:mcp && node mcp/dist/circal-mcp.mjs",
-    "build:mac": "astro build && bash mac/build.sh",
+    "build:mac": "\"$npm_execpath\" run build && bash mac/build.sh",
     "mac": "\"$npm_execpath\" run build:mac && open mac/build/circal.app",
-    "verify": "\"$npm_execpath\" run format:check && \"$npm_execpath\" run lint && \"$npm_execpath\" run check && \"$npm_execpath\" run test && \"$npm_execpath\" run build:mcp && \"$npm_execpath\" run build:mcpb && \"$npm_execpath\" run build"
+    "verify": "\"$npm_execpath\" run format:check && \"$npm_execpath\" run lint && \"$npm_execpath\" run check && \"$npm_execpath\" run test && \"$npm_execpath\" run build:mcp && \"$npm_execpath\" run build"
   },
   "dependencies": {
     "@astrojs/react": "^6.0.4",
