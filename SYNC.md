@@ -411,9 +411,8 @@ one live copy at a time.
 All four held once it was built, which is worth recording: this is the part of a design document most
 likely to be optimism.
 
-- **It adds no route.** `supabase-js` talks directly to `*.supabase.co`, so `/api/feed` remains the
-  only route the Worker serves. `wrangler.jsonc` is untouched. The "second route = a different
-  product" rule survives.
+- **It adds no route.** `supabase-js` talks directly to `*.supabase.co`, so the Worker gains nothing
+  for sync. `wrangler.jsonc` is untouched.
 - **It adds no header work.** `worker/index.ts:49` ships `frame-ancestors`, `object-src` and
   `base-uri` and deliberately no `connect-src` — `feeds.ts` falls back to fetching a feed directly,
   which `connect-src 'self'` would forbid. There is nothing to widen. (`public/_headers` carries the

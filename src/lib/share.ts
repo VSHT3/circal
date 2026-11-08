@@ -8,9 +8,9 @@
  *
  * **The payload belongs in the fragment, never the query string.** A
  * fragment is never sent to a server; a query string is sent on every
- * click and lands in a log. This app has exactly one route — `/api/feed`
- * — and no server-side state at all, so an event in a query string would
- * quietly break that promise for whoever pasted the link. `shareFragment`
+ * click and lands in a log. This app keeps no server-side state at all,
+ * so an event in a query string would quietly break that promise for
+ * whoever pasted the link. `shareFragment`
  * and `shareToken` are the only two places the fragment's spelling lives,
  * so nothing downstream can decide to put it somewhere else.
  *

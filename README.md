@@ -843,9 +843,9 @@ day is linkable and the back button works.
 
 Astro 7 static shell → one React 19 island → Tailwind v4. Events live in
 `localStorage` under `circal.v1` and sync across tabs via the `storage` event.
-Deployed as a Cloudflare Worker that serves static assets and exactly one
-route: `/api/feed`, a proxy for subscriptions, because no calendar host sends
-CORS headers.
+Deployed as a Cloudflare Worker that serves static assets and one route,
+`/api/feed`, a proxy for subscriptions, because no calendar host sends CORS
+headers.
 
 ```
 src/

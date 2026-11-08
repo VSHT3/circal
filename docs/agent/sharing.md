@@ -23,7 +23,7 @@
 
 ## One event in a link
 
-- **Payload rides in the URL _fragment_ — this project's constraint, not a preference.** A fragment is never sent to a server; a query string goes on every click and lands in a log. circal has one route and no server-side state, so an event in a query string breaks that promise for whoever pasted the link — the sender leaks, never knowing. `shareFragment` and `shareToken` are the only places the fragment's spelling lives, so nothing downstream can move it. Nothing stored, nothing to expire, nothing to take down: why this is a link, not a service.
+- **Payload rides in the URL _fragment_ — this project's constraint, not a preference.** A fragment is never sent to a server; a query string goes on every click and lands in a log. circal keeps no server-side state, so an event in a query string breaks that promise for whoever pasted the link — the sender leaks, never knowing. `shareFragment` and `shareToken` are the only places the fragment's spelling lives, so nothing downstream can move it. Nothing stored, nothing to expire, nothing to take down: why this is a link, not a service.
 
 - **`.ics` still answers every other calendar; this is the circal-to-circal path.** Rule, mark and colour survive it, not an export to a product with no vocabulary for the last two. A link another app can't read is no defect — it is why the format may be this small.
 

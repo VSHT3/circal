@@ -8,7 +8,7 @@ Four views, one idea at four scales: **dial** (`⌘D`) = one day · **week** (`�
 
 `Clock` sets only what the face is _called_, never geometry. `12h`: noon top, labels `12 · 1…11` twice, AM/PM captions. `24h`: midnight top, labels `00 · 1…23`. Switch = 180° rotation + relabel ⇒ arc keeps length, sweep on either face. Governs **every printed time** (readout, agenda, sidebar, palette, editor) ⇒ `splitTime` / `formatTime` / `formatTimeShort` take `Clock`; any surface printing one MUST thread it.
 
-No account, no sync **unless a user asks for one**, no readable server-side state: user events in `localStorage` under `circal.v1`; optional cloud copy = one Postgres row per user, AES-GCM ciphertext sealed in browser by `vault.ts` (`cloudLink.ts`, `SYNC.md` Phase 2). No sign-in ⇒ app runs exactly as described, byte for byte; `supabase-js` fetched only when sync on. Ships as Cloudflare Worker: static assets + **exactly one route**, `/api/feed`, CORS proxy for ICS subscriptions, since no calendar host sends CORS headers. `supabase-js` talks straight to `*.supabase.co`, so that route stays the Worker's only one, rule intact: second route = different product; stop.
+No account, no sync **unless a user asks for one**, no readable server-side state: user events in `localStorage` under `circal.v1`; optional cloud copy = one Postgres row per user, AES-GCM ciphertext sealed in browser by `vault.ts` (`cloudLink.ts`, `SYNC.md` Phase 2). No sign-in ⇒ app runs exactly as described, byte for byte; `supabase-js` fetched only when sync on. Ships as Cloudflare Worker: static assets + `/api/feed`, CORS proxy for ICS subscriptions, since no calendar host sends CORS headers. `supabase-js` talks straight to `*.supabase.co`, so sync needs no route of its own.
 
 `README.md` = user keyboard table + feature tour. This file = how to _edit_ code safely.
 
@@ -45,7 +45,7 @@ src/pages/index.astro   static HTML shell  (src/pages/manifesto.astro = prose, n
 - `src/components/react/` — the island: `App.tsx` shell, `Face.tsx` drawing, `Dial.tsx` instrument, panels; `types.ts` = every panel prop interface; `ui/primitives.tsx` = the sixteen shared controls
 - `src/pages/` — `index.astro` (the app), `manifesto.astro` + `assistant.astro` (static prose, no island)
 - `src/styles/global.css` — design tokens, three theme presets, five component classes
-- `worker/index.ts` — assets + `/api/feed` proxy, the Worker's only route
+- `worker/index.ts` — assets + `/api/feed` proxy
 - `mcp/` — MCP server, two transports; nothing in `src/` may import it (see `mcp/README.md`)
 - `mac/` — macOS shell, `main.swift`; no domain logic (see `APP.md`)
 - `supabase/migrations/` — the whole server side, in SQL
@@ -152,7 +152,7 @@ if (seeded !== day) {
 - Animation = **`motion`**, not `framer-motion` — `import { motion, useReducedMotion } from "motion/react"`; always honour `useReducedMotion`.
 - Chrome icons = `lucide-react`, `size={14}`–`15`, `strokeWidth={1.75}`. **Calendar marks = separate vocabulary**: 247 Phosphor `bold` paths vendored as data in `ui/marks.ts`, no dependency, lazy chunk, no static importer — see "Calendars and marks" before importing anywhere. Two vocabularies, two jobs: lucide = app talking, Phosphor = user choosing. Nothing in `ui/icons.tsx` may use lucide; no chrome may use a mark.
 - **No state-management library**, no UI-component library; `clsx` + `tailwind-merge` back `cn()` in `src/lib/utils.ts`.
-- Fonts self-hosted, Fontsource (Geist / Geist Mono). **No runtime external requests, with one opt-in exception: the weather complication.** `settings.weather` is off by default and the only switch in the app that starts a request to somebody else; while it is on the browser asks Open-Meteo directly for the forecast at `settings.place`, with the coordinates rounded to two decimals and nothing else attached. No Worker route (`/api/feed` stays the only one, as `supabase-js` does), no key, no account, and the answer is cached under `circal.weather` for `WEATHER_TTL_MS`. Off, nothing is requested and nothing is stored. Any second network feature answers this bullet first.
+- Fonts self-hosted, Fontsource (Geist / Geist Mono). **No runtime external requests, with one opt-in exception: the weather complication.** `settings.weather` is off by default and the only switch in the app that starts a request to somebody else; while it is on the browser asks Open-Meteo directly for the forecast at `settings.place`, with the coordinates rounded to two decimals and nothing else attached. No Worker route (the browser asks Open-Meteo itself, as `supabase-js` talks to Supabase), no key, no account, and the answer is cached under `circal.weather` for `WEATHER_TTL_MS`. Off, nothing is requested and nothing is stored. Any second network feature answers this bullet first.
 
 ## Testing Essentials
 

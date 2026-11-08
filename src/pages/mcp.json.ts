@@ -13,7 +13,7 @@
  * cloud serves `null`s, which the CLI reads as "this site does not
  * offer one".
  *
- * A static asset, not a Worker route: the Worker still has exactly one.
+ * A static asset built into `dist/`, not a Worker route.
  * ------------------------------------------------------------------ */
 
 import type { APIRoute } from "astro";

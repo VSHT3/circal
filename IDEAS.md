@@ -5,8 +5,8 @@ when i import an event from ical, it should take me there
 **Status:** brainstorm, not approved. Written 2026-08-23, after the cloud-sync audit.
 
 Every idea here is filtered through the rules the repo already holds: chrome stays
-greyscale and colour belongs to events, the Worker keeps exactly one route,
-local-first with no readable server-side state, and everything findable by walking
+greyscale and colour belongs to events, local-first with no readable server-side
+state, and everything findable by walking
 the days. Each entry notes what it would cost and what it must reuse. Two ideas at
 the end are recorded as refusals, so they are argued once instead of re-litigated.
 
