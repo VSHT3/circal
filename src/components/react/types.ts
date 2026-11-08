@@ -457,6 +457,12 @@ export interface WeekViewProps {
    * so a repeating event is asked the same scope question.
    */
   onAdjust: (occ: Occurrence, startDeltaMin: number, endDeltaMin: number) => void;
+  /** ⌘ held at the press on an arc's body: a copy carried this far, the
+   *  original left where it was. The dial's `onDuplicate`. */
+  onDuplicate: (occ: Occurrence, deltaMin: number) => void;
+  /** ⌘⌫ over an arc, the dial's `onDelete`; the shell refuses a
+   *  subscription's occurrence. */
+  onDelete: (occ: Occurrence) => void;
   /**
    * The event the open editor is about to create, in the colour it currently
    * carries: the dial's own prop. A timed draft draws as an arc on its day's

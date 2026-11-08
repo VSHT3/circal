@@ -30,6 +30,7 @@ import {
   markOf,
   spanLabel,
   statusOf,
+  travelMinutes,
   type Calendar,
   type Occurrence,
 } from "@/lib/events";
@@ -63,7 +64,7 @@ import {
 } from "@/lib/time";
 import { MOOD_MS } from "@/lib/motion";
 import { THEME_PALETTES, washHex, type ThemePalette } from "@/lib/theme";
-import { cue } from "@/lib/feedback";
+import { cue, type Cue } from "@/lib/feedback";
 import { cn } from "@/lib/utils";
 import type { Settings } from "@/lib/store";
 import type { WeekViewProps } from "@/components/react/types";
@@ -102,8 +103,10 @@ interface WeekDay {
   /** Timed occurrences, drawn as arcs; all-day ones live in the chip. */
   timed: Occurrence[];
   allDay: Occurrence[];
-  /** Lanes the day packed into, so its band can share itself among them. */
-  lanes: number;
+  /** Per occurrence, how many lanes its overlap cluster packed into: the
+   *  band is shared only where events actually overlap, so one clash in the
+   *  morning does not thin every arc of the day. */
+  lanes: Map<string, number>;
   booked: number;
   /** What the waking window has left, the centre panel's "free". */
   free: number;
@@ -127,10 +130,37 @@ interface Subject {
  * positions on a circle do not say which way round the pointer went.
  */
 type Gesture =
-  | { kind: "press"; ring: number; key: string | null; x: number; y: number; at: number }
+  | {
+      kind: "press";
+      ring: number;
+      key: string | null;
+      grip: Grip;
+      copy: boolean;
+      x: number;
+      y: number;
+      at: number;
+    }
   | { kind: "run"; from: number; to: number }
   | { kind: "draw"; ring: number; anchor: number; at: number; sweep: number }
-  | { kind: "move"; occ: Occurrence; from: number; ring: number; at: number; sweep: number };
+  | {
+      kind: "move";
+      occ: Occurrence;
+      grip: Grip;
+      /** ⌘ at the press: the original stays and a copy is carried. */
+      copy: boolean;
+      from: number;
+      ring: number;
+      at: number;
+      sweep: number;
+    };
+
+/** Which part of an arc a press took hold of: the body moves it, an end
+ *  resizes it, the dial's own three grips. */
+type Grip = "whole" | "start" | "end";
+
+/** How far an end grip reaches into its arc, in pixels; at most a quarter of
+ *  a short arc, so a short event still has a middle to carry. */
+const GRIP_REACH = 12;
 
 /** Radius and stroke of one lane inside a day's band. */
 function laneAt(ring: number, band: number, lanes: number, lane: number) {
@@ -140,6 +170,32 @@ function laneAt(ring: number, band: number, lanes: number, lane: number) {
     r: ring + usable / 2 - pitch * (lane + 0.5),
     width: Math.min(pitch * 0.8, band * MAX_STROKE),
   };
+}
+
+/**
+ * Lanes per overlap cluster: occurrences chained by overlapping footprints
+ * (run-up included, `packLanes`' own measure) share the deepest lane any of
+ * them was packed onto; an arc with nothing beside it gets the whole band.
+ */
+function clusterLanes(timed: Occurrence[]): Map<string, number> {
+  const lanes = new Map<string, number>();
+  const sorted = [...timed].sort(
+    (a, b) => a.startMin - travelMinutes(a) - (b.startMin - travelMinutes(b)),
+  );
+  let cluster: Occurrence[] = [];
+  let until = -Infinity;
+  const close = () => {
+    const depth = cluster.reduce((most, occ) => Math.max(most, occ.lane + 1), 1);
+    for (const occ of cluster) lanes.set(occ.key, depth);
+    cluster = [];
+  };
+  for (const occ of sorted) {
+    if (occ.startMin - travelMinutes(occ) >= until) close();
+    cluster.push(occ);
+    until = Math.max(until, occ.endMin);
+  }
+  close();
+  return lanes;
 }
 
 function snap(minutes: number): number {
@@ -161,6 +217,8 @@ export default function WeekView({
   slots,
   onBookSlot,
   onCreateSpan,
+  onDuplicate,
+  onDelete,
   dragging,
   onDropTask,
 }: WeekViewProps) {
@@ -192,7 +250,7 @@ export default function WeekView({
         all,
         timed,
         allDay: all.filter((occ) => occ.event.allDay),
-        lanes: timed.reduce((most, occ) => Math.max(most, occ.lane + 1), 1),
+        lanes: clusterLanes(timed),
         booked: load?.booked ?? 0,
         free: load?.free ?? waking.to - waking.from,
         count: all.length,
@@ -204,14 +262,35 @@ export default function WeekView({
     });
   }, [events, calendars, tasks, slots, fromKey, todayKey, settings.wakingFrom, settings.wakingTo]);
 
+  // ⌘⌫ over an arc deletes it, the dial's own key. The week owns the hover,
+  // so it owns the key; the shell refuses a subscription's occurrence.
+  const pointed =
+    active?.key != null
+      ? (week[active.index]?.all.find((o) => o.key === active.key) ?? null)
+      : null;
+  const deletePointed = () => {
+    if (!pointed) return;
+    setActive(null);
+    onDelete(pointed);
+  };
+  useHotkeys(
+    { "mod+backspace": deletePointed, "mod+delete": deletePointed },
+    pointed !== null && gesture === null,
+  );
+
   if (!stage || week.length === 0) return null;
   const { layout } = stage;
   const P = THEME_PALETTES[theme];
   const busy = gesture !== null && gesture.kind !== "press";
 
   const subject = active ? week[active.index] : null;
-  const peeked =
-    active?.key != null ? (week[active.index].all.find((o) => o.key === active.key) ?? null) : null;
+  const peeked = pointed;
+
+  /** Anything the week says, in whichever channels the user left on: the
+   *  dial's detents at every fifteen-minute step, `slide` when a whole event
+   *  or a day moves, `opened` as a draw hands over to the editor. */
+  const say = (kind: Cue) =>
+    cue(kind, { sound: settings.tickSound, haptics: settings.tickHaptics });
 
   /** Crossing onto a ring is crossing a day, so it makes the year ring's
    *  sound. On entry only: a move along one ring is not a crossing. */
@@ -220,7 +299,7 @@ export default function WeekView({
     // Functional: an arc's enter can land in the same tick, before this
     // closure's `active` has caught up, and must not be overwritten.
     setActive((prev) => (prev?.index === index ? prev : { index, key: null }));
-    cue("slide", { sound: settings.tickSound, haptics: settings.tickHaptics });
+    say("slide");
   };
   /** Point at one occurrence of a day, or let go of it. Functional, because
    *  leaving one arc for the next ring's fires the leave after the enter. */
@@ -250,9 +329,24 @@ export default function WeekView({
     const at = local(e);
     const ring = at && weekRingAt(layout, at.x, at.y);
     if (!at || ring == null) return;
-    const key = (e.target as Element).closest("[data-key]")?.getAttribute("data-key") ?? null;
+    const hit = (e.target as Element).closest("[data-key]");
+    const key = hit?.getAttribute("data-key") ?? null;
+    const grip = (hit?.getAttribute("data-grip") as Grip | null) ?? "whole";
+    const copy = grip === "whole" && (e.metaKey || e.ctrlKey);
     e.currentTarget.setPointerCapture(e.pointerId);
-    setGesture({ kind: "press", ring, key, x: at.x, y: at.y, at: minuteAt(at.x, at.y) });
+    setGesture({
+      kind: "press",
+      ring,
+      key,
+      grip,
+      copy,
+      x: at.x,
+      y: at.y,
+      at: minuteAt(at.x, at.y),
+    });
+    // The grab is a detent too, and the user gesture that lets audio start.
+    const occ = key ? week[ring].timed.find((o) => o.key === key) : null;
+    say(occ && movable(occ) && grip === "whole" ? "slide" : "step");
   };
 
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -273,25 +367,51 @@ export default function WeekView({
       if (Math.hypot(at.x - gesture.x, at.y - gesture.y) < SLOP) return;
       const occ = gesture.key ? week[gesture.ring].timed.find((o) => o.key === gesture.key) : null;
       if (occ && movable(occ)) {
-        const sweep = wrapDelta(gesture.at, m);
-        setGesture({ kind: "move", occ, from: gesture.ring, ring, at: m, sweep });
+        const { grip, copy } = gesture;
+        const base = { kind: "move", occ, grip, copy, from: gesture.ring, at: gesture.at } as const;
+        const next = { ...base, ring: gesture.ring, sweep: 0 };
+        setGesture(stepMove(next, ring, m));
       } else if (ring !== gesture.ring) {
         setGesture({ kind: "run", from: gesture.ring, to: ring });
+        say("slide");
       } else {
         const sweep = wrapDelta(gesture.at, m);
         setGesture({ kind: "draw", ring, anchor: gesture.at, at: m, sweep });
+        if (sweep !== 0) say("step");
       }
       return;
     }
     if (gesture.kind === "run") {
-      if (ring !== gesture.to) setGesture({ ...gesture, to: ring });
+      if (ring === gesture.to) return;
+      setGesture({ ...gesture, to: ring });
+      say("slide");
       return;
     }
-    if (m === gesture.at && (gesture.kind === "draw" || ring === gesture.ring)) return;
-    const sweep = gesture.sweep + wrapDelta(gesture.at, m);
-    if (gesture.kind === "draw") setGesture({ ...gesture, at: m, sweep });
-    else setGesture({ ...gesture, ring, at: m, sweep });
+    if (gesture.kind === "draw") {
+      if (m === gesture.at) return;
+      setGesture({ ...gesture, at: m, sweep: gesture.sweep + wrapDelta(gesture.at, m) });
+      say("step");
+      return;
+    }
+    const next = stepMove(gesture, ring, m);
+    if (next !== gesture) setGesture(next);
   };
+
+  /**
+   * One pointer event of a carry or a resize. Only an arc that actually
+   * changed place or length clicks; an end pinned at the shortest event the
+   * dial allows goes quiet, the dial's own "this is as short as it gets".
+   */
+  function stepMove(g: Extract<Gesture, { kind: "move" }>, ring: number, m: number) {
+    const whole = g.grip === "whole";
+    const toRing = whole ? ring : g.from;
+    if (m === g.at && toRing === g.ring) return g;
+    let sweep = g.sweep + wrapDelta(g.at, m);
+    if (g.grip === "start") sweep = Math.min(sweep, g.occ.endMin - STEP - g.occ.startMin);
+    if (g.grip === "end") sweep = Math.max(sweep, g.occ.startMin + STEP - g.occ.endMin);
+    if (sweep !== g.sweep || toRing !== g.ring) say(whole ? "slide" : "step");
+    return { ...g, ring: toRing, at: m, sweep };
+  }
 
   const onPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
     // A dragged task released here names the ring's day, nothing narrower;
@@ -320,14 +440,22 @@ export default function WeekView({
       }
       case "draw": {
         const span = drawn(gesture);
-        if (span.end - span.start >= STEP) onCreate(span.start, span.end, week[gesture.ring].date);
-        else onSelectDay(week[gesture.ring].date);
+        if (span.end - span.start < STEP) {
+          onSelectDay(week[gesture.ring].date);
+          return;
+        }
+        say("opened");
+        onCreate(span.start, span.end, week[gesture.ring].date);
         return;
       }
       case "move": {
-        const shift = moved(gesture);
-        if (shift === 0) onOpenEvent(gesture.occ);
-        else onAdjust(gesture.occ, shift, shift);
+        const { start, end } = carried(gesture);
+        const occ = gesture.occ;
+        const startDelta = Math.round((start - occ.start.getTime()) / 60_000);
+        const endDelta = Math.round((end - occ.end.getTime()) / 60_000);
+        if (startDelta === 0 && endDelta === 0) onOpenEvent(occ);
+        else if (gesture.copy) onDuplicate(occ, startDelta);
+        else onAdjust(occ, startDelta, endDelta);
         return;
       }
     }
@@ -343,14 +471,18 @@ export default function WeekView({
     };
   }
   /**
-   * A move's whole shift in minutes: whole days by `addDays` (a day is not
-   * always 1440 minutes), then the sweep along the ring, as one difference of
-   * instants for the shell's `onAdjust`.
+   * Where a carried or resized arc would land, as instants. A carry moves
+   * whole days by `addDays` (a day is not always 1440 minutes) and then the
+   * sweep along the ring; a resize moves one end by the sweep alone.
    */
-  function moved(g: Extract<Gesture, { kind: "move" }>) {
+  function carried(g: Extract<Gesture, { kind: "move" }>) {
     const start = g.occ.start.getTime();
-    const target = addDays(g.occ.start, g.ring - g.from).getTime() + g.sweep * 60_000;
-    return Math.round((target - start) / 60_000);
+    const end = g.occ.end.getTime();
+    const sweep = g.sweep * 60_000;
+    if (g.grip === "start") return { start: start + sweep, end };
+    if (g.grip === "end") return { start, end: end + sweep };
+    const shift = addDays(g.occ.start, g.ring - g.from).getTime() + sweep - start;
+    return { start: start + shift, end: end + shift };
   }
 
   /** Days washed as a band: the run being drawn, or an all-day draft. */
@@ -378,14 +510,7 @@ export default function WeekView({
       return [{ ...drawn(gesture), color: P.ghost, opacity: GHOST_ALPHA }];
     }
     if (gesture?.kind === "move") {
-      const shift = moved(gesture);
-      const span = clipToDay(
-        {
-          start: gesture.occ.start.getTime() + shift * 60_000,
-          end: gesture.occ.end.getTime() + shift * 60_000,
-        },
-        d.date,
-      );
+      const span = clipToDay(carried(gesture), d.date);
       return span ? [{ ...span, color: colorOf(gesture.occ.event, calendars), opacity: 0.9 }] : [];
     }
     if (pending && !pending.allDay && !gesture) {
@@ -488,14 +613,15 @@ export default function WeekView({
                 />
               ))}
               {d.timed.map((occ) => {
-                const lifted = gesture?.kind === "move" && gesture.occ.key === occ.key;
+                const lifted =
+                  gesture?.kind === "move" && !gesture.copy && gesture.occ.key === occ.key;
                 const color = colorOf(occ.event, calendars);
                 const hot = hovered(i, occ.key);
                 return (
                   <Arc
                     key={occ.key}
                     occ={occ}
-                    geometry={laneAt(ring, layout.band, d.lanes, occ.lane)}
+                    geometry={laneAt(ring, layout.band, d.lanes.get(occ.key) ?? 1, occ.lane)}
                     clock={clock}
                     color={
                       statusOf(occ, now) === "past" && !hot
@@ -574,7 +700,7 @@ export default function WeekView({
           peeked,
           gesture,
           drawn,
-          moved,
+          carried,
           calendars,
           clock,
         })}
@@ -715,6 +841,19 @@ function Arc({
   const style = { transition: `stroke-width ${MOOD}, opacity ${MOOD}` };
   /** Where a pip or a dot sits: the due minute, or the short event's middle. */
   const point = pip ? from : (from + to) / 2;
+  /** The end grips, the dial's construction at ring scale: they reach
+   *  `GRIP_REACH` in (at most a quarter of the arc) and hang their round caps
+   *  past the tips. A pip, a dot and a read-only arc have none. */
+  const sweepLength = (((to - from) * Math.PI) / 180) * r;
+  const reach = Math.min(GRIP_REACH, sweepLength / 4);
+  const gripWidth = Math.min(width + HIT_PAD, reach * 2);
+  const grips =
+    movable && !pip && !dot && !whole
+      ? {
+          width: gripWidth,
+          deg: Math.max(((reach - gripWidth / 2) / r) * (180 / Math.PI), 0.001),
+        }
+      : null;
   const mode = settings.arcLabels;
   const mark = markOf(occ.event, calendars, settings.inheritMarks);
   const label =
@@ -795,18 +934,40 @@ function Arc({
           </text>
         </g>
       )}
+      {/* The body, butt-capped so the grips' round caps own the tips: the
+          pointer says "resize" on an end before it says "move". */}
       <path
         data-key={occ.key}
+        data-grip="whole"
         d={pip || dot ? arcPath(r, point - 1, point + 1) : arcPath(r, from, to)}
         fill="none"
         stroke="transparent"
         strokeWidth={width + HIT_PAD}
-        strokeLinecap="round"
+        strokeLinecap={grips ? "butt" : "round"}
         pointerEvents="stroke"
         className={movable ? "cursor-grab" : "cursor-pointer"}
         onPointerEnter={() => onPeek(occ.key)}
         onPointerLeave={() => onPeek(null)}
       />
+      {grips &&
+        (["start", "end"] as const).map((grip) => (
+          <path
+            key={grip}
+            data-key={occ.key}
+            data-grip={grip}
+            d={
+              grip === "start" ? arcPath(r, from, from + grips.deg) : arcPath(r, to - grips.deg, to)
+            }
+            fill="none"
+            stroke="transparent"
+            strokeWidth={grips.width}
+            strokeLinecap="round"
+            pointerEvents="stroke"
+            className="cursor-ew-resize"
+            onPointerEnter={() => onPeek(occ.key)}
+            onPointerLeave={() => onPeek(null)}
+          />
+        ))}
     </g>
   );
 }
@@ -1009,7 +1170,7 @@ function readout({
   peeked,
   gesture,
   drawn,
-  moved,
+  carried,
   calendars,
   clock,
 }: {
@@ -1019,7 +1180,7 @@ function readout({
   peeked: Occurrence | null;
   gesture: Gesture | null;
   drawn: (g: Extract<Gesture, { kind: "draw" }>) => { start: number; end: number };
-  moved: (g: Extract<Gesture, { kind: "move" }>) => number;
+  carried: (g: Extract<Gesture, { kind: "move" }>) => { start: number; end: number };
   calendars: Calendar[];
   clock: Clock;
 }) {
@@ -1053,9 +1214,9 @@ function readout({
     );
   }
   if (gesture?.kind === "move") {
-    const shift = moved(gesture);
-    const start = new Date(gesture.occ.start.getTime() + shift * 60_000);
-    const end = new Date(gesture.occ.end.getTime() + shift * 60_000);
+    const span = carried(gesture);
+    const start = new Date(span.start);
+    const end = new Date(span.end);
     return (
       <>
         {head(dayName(start))}

@@ -382,8 +382,10 @@ the picture by exactly the picture.
 
 The week takes the dial's own gestures, one ring per day. **Drag along an
 empty stretch of a ring** to draw an event on that day. **Drag an arc** to
-move it: along its ring changes the time, onto another ring changes the day;
-a repeating event asks which occurrences you meant, as on the dial.
+move it: along its ring changes the time, onto another ring changes the day.
+Drag either end to resize it, hold `⌘` to drag a copy, and `⌘⌫` over an arc
+deletes it, all as on the dial; a repeating event asks which occurrences you
+meant.
 Subscriptions stay put. **Drag from an empty stretch across rings** and you
 get one all-day event across those days. The readout names the range or the
 new time as you go, and `esc` abandons the drag.

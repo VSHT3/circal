@@ -2591,6 +2591,8 @@ function Shell() {
                     onOpenEvent={openOccurrence}
                     onCreate={(startMin, endMin, on) => openDraft(startMin, endMin, on)}
                     onAdjust={adjustOccurrence}
+                    onDuplicate={duplicateOccurrence}
+                    onDelete={deleteOccurrence}
                     pending={pending}
                     slots={slots}
                     onBookSlot={bookSlot}
