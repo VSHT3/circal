@@ -52,8 +52,8 @@ import { cue } from "@/lib/feedback";
 import { placeForZone } from "@/lib/places";
 import { refreshFeed } from "@/lib/feeds";
 import { notify } from "@/lib/notify";
-import { startCloud, useCloud } from "@/lib/cloudLink";
-import { startMirror, useMirror } from "@/lib/mirrorLink";
+import { startCloud } from "@/lib/cloudLink";
+import { startMirror } from "@/lib/mirrorLink";
 import { defaultStart } from "@/lib/quickadd";
 import {
   MINUTES_PER_DAY,
@@ -421,10 +421,8 @@ function Shell() {
    */
   const now = useNow(60_000);
   const reducedMotion = useReducedMotion();
-  /** The backup clock and both links' state, for the main-screen nudge. */
+  /** The backup clock, for the main-screen nudge. */
   const lastBackup = useLastBackup();
-  const mirrorStatus = useMirror();
-  const cloudStatus = useCloud();
 
   /**
    * A shared event, taken off the URL once, during the first render.
@@ -1115,11 +1113,11 @@ function Shell() {
    * the week's sits in the hole its rings leave, the grid's meta strip is a
    * caption row it clears), so it collides with none of them. Never while a modal, the
    * palette, the editor, the drawer or ambient is up (`shaded`, `inAmbient`),
-   * so it never arrives over something that owns the screen. Silent while
-   * *either* link is live: a rolling copy is already being written on every
-   * change, and nagging for a backup somebody is continuously taking is the
-   * app not knowing what it does. The cloud copy earns that for the same
-   * reason the file does — it is the same document, one transport over.
+   * so it never arrives over something that owns the screen. **Not** silenced
+   * by a live mirror or cloud copy: a synced copy carries a wipe to every
+   * device as faithfully as an edit, which is how a whole calendar was lost
+   * on 8 Nov 2026 with the cloud link live the whole time. Only a file that
+   * nothing writes to afterwards is a backup.
    */
   const showNudge =
     settings.backupNudge &&
@@ -1127,8 +1125,6 @@ function Shell() {
     !inAmbient &&
     !showSlots &&
     !showReply &&
-    mirrorStatus.state !== "live" &&
-    cloudStatus.state !== "live" &&
     backupDue(lastBackup, settings.backupInterval, now.getTime());
   useOnInput(
     ambient === "auto",

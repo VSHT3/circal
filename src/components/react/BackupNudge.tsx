@@ -42,8 +42,16 @@ export function BackupNudge({
       <div className="pointer-events-auto flex max-w-full items-center gap-2 rounded-[10px] border border-hairline bg-surface px-3 py-1.5">
         <span className="caption truncate">No backup saved in a while</span>
         <ActionPill
-          icon={<Download size={14} strokeWidth={1.75} />}
-          label="Back up now"
+          // Worded, not an icon alone: this is the one control on the line,
+          // and a bare arrow reads as a status glyph rather than a button.
+          icon={
+            <>
+              <Download size={14} strokeWidth={1.75} />
+              <span className="text-[13px] text-ink">Download backup</span>
+            </>
+          }
+          label="Download backup"
+          className="bg-surface-2"
           onClick={onBackup}
         />
         <ActionPill icon={<X size={14} strokeWidth={1.75} />} label="Dismiss" onClick={onDismiss} />

@@ -1764,8 +1764,10 @@ export default function Settings({
                               survives it.
                             </InfoEntry>
                             <InfoEntry name="Nudge">
-                              A line on the main screen when no backup has been saved in a while.
-                              Silent while a mirror or cloud copy is live; that copy already is one.
+                              A line on the main screen when no backup has been saved in a while,
+                              with a button that saves one. It shows even while a mirror or cloud
+                              copy is live: a synced copy passes on a mistake as faithfully as an
+                              edit, and only a saved file stays as it was.
                             </InfoEntry>
                           </>
                         }
@@ -2127,6 +2129,15 @@ export default function Settings({
                                         onClick={() => void cloud.syncNow()}
                                       >
                                         Sync now
+                                      </DataButton>
+                                      {/* A synced copy is not a backup, so the
+                                        way to take one sits beside the link
+                                        that could otherwise be mistaken for it. */}
+                                      <DataButton
+                                        icon={<Download size={13} strokeWidth={1.75} />}
+                                        onClick={actions.exportBackup}
+                                      >
+                                        Download backup
                                       </DataButton>
                                       <DataButton
                                         icon={<Unlink2 size={13} strokeWidth={1.75} />}
