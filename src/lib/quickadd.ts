@@ -18,6 +18,7 @@
 
 import { fuzzyScore } from "@/lib/fuzzy";
 import { REPEAT_LABELS, repeatUnit, type Repeat, type WeekdayRule } from "@/lib/recur";
+import { ESTIMATE_MAX, type Task } from "@/lib/tasks";
 import {
   MINUTES_PER_DAY,
   MONTHS,
@@ -70,6 +71,19 @@ const OFFSET_WORDS = 3;
  * range is written with a dash.
  */
 const FILLER = new Set(["at", "on", "from", "for", "@"]);
+
+/**
+ * The word that makes a line a task: `report due fri`, `taxes by 15 apr 5pm`.
+ * It counts only directly in front of the deadline it introduces, so `drop by
+ * the office 3pm` stays an event and `push lunch by 30m` (a length, not a
+ * deadline) is left to the verb grammar.
+ */
+const TASK_MARKERS = new Set(["due", "by"]);
+
+/** `!` high, `!!` urgent: the task card's three ranks, minus the default. */
+function parsePriority(raw: string): 1 | 2 | null {
+  return raw === "!" ? 1 : raw === "!!" ? 2 : null;
+}
 
 /**
  * `in 2h`, `in 90m`, `in an hour`, `now` — minutes from *this moment*, rather
@@ -422,6 +436,7 @@ export function defaultStart(on: Date, durationMin: number, now = new Date()): n
 
 /** An event, as a sentence resolved it. Minutes since local midnight of `day`. */
 export interface QuickAdd {
+  kind: "event";
   title: string;
   /** Local midnight of the day it lands on. */
   day: Date;
@@ -434,10 +449,24 @@ export interface QuickAdd {
   repeat: RepeatSpec | null;
 }
 
+/** A task, as a sentence resolved it: a deadline, and what a `Task` needs besides. */
+export interface QuickTask {
+  kind: "task";
+  title: string;
+  /** Local midnight of the due day. */
+  day: Date;
+  /** Minutes since that midnight, or `null` for a day with no time on it. */
+  dueMin: number | null;
+  /** Any length the line named: a task has no span, so a length is a guess at the work. */
+  estimate: number | null;
+  priority: 0 | 1 | 2;
+}
+
 /**
- * `lunch tomorrow 1pm 45m` → an event. `null` when the line is not one.
+ * `lunch tomorrow 1pm 45m` → an event; `report due fri 5pm 2h !` → a task.
+ * `null` when the line is neither.
  *
- * Two rules earn their keep here:
+ * The rules that earn their keep here:
  *
  * - **Something other than a title must be named.** A bare word is a search,
  *   and the palette already answers that; offering to create an event from
@@ -451,6 +480,10 @@ export interface QuickAdd {
  * - **An offset names a clock; a date still names the day.** `dinner tomorrow
  *   in 2h` is tomorrow at this time plus two hours, because the sentence says
  *   both and each is answering a different question.
+ * - **`due` or `by` in front of the deadline makes it a task.** Everything else
+ *   reads as it would for an event, except that a length becomes the estimate
+ *   and `!`/`!!` the priority. A line asking a task for what the model cannot
+ *   hold (a repeat, a range, an estimate past a day) is refused, not trimmed.
  */
 export function parseQuickAdd(
   input: string,
@@ -460,7 +493,7 @@ export function parseQuickAdd(
    *  `settings.defaultDuration`; the constant is what that setting starts at,
    *  and what this answers with when nobody says otherwise. */
   fallbackDuration = DEFAULT_DURATION,
-): QuickAdd | null {
+): QuickAdd | QuickTask | null {
   // A hyphen is joined only between two digits, so `13:15 - 14:00` is one
   // token while `one-on-one` and `check - in` are left alone.
   const tokens = input
@@ -490,14 +523,34 @@ export function parseQuickAdd(
     return null;
   }
 
+  /** Asked after each deadline phrase: does the word in front make it a task? */
+  function marked() {
+    if (task || end === 0 || !TASK_MARKERS.has(tokens[end - 1].toLowerCase())) return;
+    task = true;
+    end -= 1;
+    while (end > 0 && FILLER.has(tokens[end - 1].toLowerCase())) end -= 1;
+  }
+
   let day = startOfDay(reference);
   let dated = false;
   let span: Span | null = null;
   let duration: number | null = null;
   let repeat: RepeatSpec | null = null;
   let offset: number | null = null;
+  let task = false;
+  let priority: 0 | 1 | 2 = 0;
+  // Only a line that could be a task gives up a `!`; anywhere else it is text.
+  const taskish = tokens.some((token) => TASK_MARKERS.has(token.toLowerCase()));
 
   while (end > 0) {
+    if (taskish && priority === 0) {
+      const value = claim(1, parsePriority);
+      if (value !== null) {
+        priority = value;
+        continue;
+      }
+    }
+
     // Offsets before durations, for the same reason and in the same breath:
     // `in 2h` has to be claimed whole, or the duration matcher takes the `2h`
     // out from under it and leaves `in` stranded in the title.
@@ -505,6 +558,7 @@ export function parseQuickAdd(
       const value = claim(OFFSET_WORDS, parseOffset);
       if (value !== null) {
         offset = value;
+        marked();
         continue;
       }
     }
@@ -534,6 +588,7 @@ export function parseQuickAdd(
       const value = claim(2, parseSpan);
       if (value !== null) {
         span = value;
+        marked();
         continue;
       }
     }
@@ -545,6 +600,7 @@ export function parseQuickAdd(
       if (value !== null) {
         day = startOfDay(value);
         dated = true;
+        marked();
         continue;
       }
     }
@@ -572,6 +628,8 @@ export function parseQuickAdd(
   if (!dated && span === null && duration === null && repeat === null && offset === null) {
     return null;
   }
+  // `!` was claimed on the chance of a task; on an event it would be lost text.
+  if (priority > 0 && !task) return null;
 
   // An offset is measured from now, so it also decides the day — but only when
   // the line did not name one. `dinner tomorrow in 2h` keeps tomorrow and takes
@@ -579,6 +637,19 @@ export function parseQuickAdd(
   const fromNow = offset === null ? null : snap(minutesOfDay(now) + offset, 15);
   if (fromNow !== null && !dated) {
     day = addDays(startOfDay(now), Math.floor(fromNow / MINUTES_PER_DAY));
+  }
+
+  if (task) {
+    if (repeat !== null || (span !== null && span.endMin !== null)) return null;
+    if (duration !== null && duration > ESTIMATE_MAX) return null;
+    return {
+      kind: "task",
+      title,
+      day,
+      dueMin: span ? span.startMin : fromNow === null ? null : fromNow % MINUTES_PER_DAY,
+      estimate: duration,
+      priority,
+    };
   }
 
   if (!dated && repeat && repeat.byDay.length > 0) {
@@ -605,12 +676,37 @@ export function parseQuickAdd(
   }
 
   return {
+    kind: "event",
     title,
     day,
     startMin,
     endMin,
     allDay: endMin - startMin >= MINUTES_PER_DAY,
     repeat,
+  };
+}
+
+/**
+ * The task a parsed line describes, filed on `calendarId`. One mapping for the
+ * palette and the MCP tool, so a typed task means the same thing in both.
+ */
+export function quickTaskDraft(
+  spec: QuickTask,
+  calendarId: string,
+): Omit<Task, "id" | "updatedAt"> {
+  return {
+    title: spec.title,
+    notes: "",
+    calendarId,
+    listId: "",
+    icon: "",
+    color: "",
+    due: (spec.dueMin === null ? spec.day : atMinutes(spec.day, spec.dueMin)).getTime(),
+    dueAllDay: spec.dueMin === null,
+    estimate: spec.estimate,
+    priority: spec.priority,
+    plans: [],
+    done: false,
   };
 }
 

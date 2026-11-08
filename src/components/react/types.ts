@@ -9,7 +9,7 @@ import type { LifeRun, LifeStage } from "@/lib/life";
 import type { WeekStage } from "@/lib/week";
 import type { CountdownTo, DialItem, MoonDetail, Settings, TotalsPosition } from "@/lib/store";
 import type { Place } from "@/lib/sun";
-import type { QuickAdd, QuickEdit } from "@/lib/quickadd";
+import type { QuickAdd, QuickEdit, QuickTask } from "@/lib/quickadd";
 
 export type ViewMode = "day" | "week" | "year" | "life";
 
@@ -155,11 +155,11 @@ export interface ShellActions {
   /** A draft over an explicit range on the selected day — the free-time rows. */
   newEventAt: (startMin: number, endMin: number) => void;
   /**
-   * A whole event from one typed line in ⌘P. It creates and closes — a review
-   * step would make a one-line gesture two — so the row that runs it prints
-   * the span first, and undo covers the misfire.
+   * A whole event or task from one typed line in ⌘P. It creates and closes —
+   * a review step would make a one-line gesture two — so the row that runs it
+   * prints the span or deadline first, and undo covers the misfire.
    */
-  quickAdd: (spec: QuickAdd) => void;
+  quickAdd: (spec: QuickAdd | QuickTask) => void;
   /**
    * One typed verb from ⌘P — `move standup to 10`, `push lunch 30m`. The
    * parser resolved which event and where; this is the seam a drag on the arc

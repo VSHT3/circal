@@ -36,7 +36,7 @@ import {
 } from "@/lib/events";
 import { PLANS_MAX, compareTasks, scoreTaskBy, taskState, type Task } from "@/lib/tasks";
 import { applyRemove, applySplit, applyTruncate, applyUpdate } from "@/lib/mutate";
-import { parseQuickAdd } from "@/lib/quickadd";
+import { parseQuickAdd, quickTaskDraft } from "@/lib/quickadd";
 import { NEVER, instantKey, keyToInstant, readRecurrence, repeats, type Repeat } from "@/lib/recur";
 import { remindLabel } from "@/lib/remind";
 import {
@@ -935,11 +935,23 @@ export function performQuickAdd(
   const parsed = parseQuickAdd(text, reference, new Date(), contents.settings.defaultDuration);
   if (!parsed) {
     throw new RefusalError(
-      `could not read "${text}" as an event — name something beyond a bare title, e.g. ` +
-        `"lunch tomorrow 1pm 45m" or "gym every monday 7am"`,
+      `could not read "${text}" as an event or task — name something beyond a bare title, e.g. ` +
+        `"lunch tomorrow 1pm 45m", "gym every monday 7am" or "report due fri 5pm 2h"`,
     );
   }
   const calendar = resolveCalendar(undefined, contents.calendars, contents.settings, pin);
+  const suffix = defaultedSuffix(defaultedCalendar(undefined, pin));
+  if (parsed.kind === "task") {
+    const task = requireValidTask({
+      ...quickTaskDraft(parsed, calendar.id),
+      id: newId(),
+      updatedAt: Date.now(),
+    });
+    return {
+      mutated: { ...carried(contents), tasks: [...contents.tasks, task] },
+      message: `Created ${taskSummaryLine(task, contents.calendars, contents.settings.clock)}${suffix}`,
+    };
+  }
   const record = validate({
     ...draftEvent(parsed.day, parsed.startMin, parsed.endMin, calendar.id),
     title: parsed.title,
@@ -949,8 +961,7 @@ export function performQuickAdd(
   return {
     mutated: { ...carried(contents), events: [...contents.events, event] },
     message:
-      `Created ${eventSummaryLine(event, contents.calendars, contents.settings.clock)}` +
-      defaultedSuffix(defaultedCalendar(undefined, pin)),
+      `Created ${eventSummaryLine(event, contents.calendars, contents.settings.clock)}` + suffix,
   };
 }
 

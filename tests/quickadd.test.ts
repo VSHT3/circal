@@ -7,6 +7,7 @@ import {
   parseDate,
   parseDurationToken,
   parseQuickAdd,
+  quickTaskDraft,
   parseQuickEdit,
   parseRepeat,
   parseSlot,
@@ -24,7 +25,7 @@ const NOW = at("2026-08-05 10:07");
 /** What a parse says, in the form a failure can be read in one line. */
 function shape(input: string, reference = REFERENCE, now = NOW) {
   const parsed = parseQuickAdd(input, reference, now);
-  if (!parsed) return null;
+  if (!parsed || parsed.kind !== "event") return null;
   return {
     title: parsed.title,
     day: dayKey(parsed.day),
@@ -440,8 +441,10 @@ describe("repeatPhrase", () => {
 });
 
 describe("parseQuickAdd reads a rule out of the sentence", () => {
-  const rule = (input: string, reference = REFERENCE) =>
-    parseQuickAdd(input, reference, NOW)?.repeat ?? null;
+  const rule = (input: string, reference = REFERENCE) => {
+    const parsed = parseQuickAdd(input, reference, NOW);
+    return parsed?.kind === "event" ? parsed.repeat : null;
+  };
 
   it("reads the whole sentence with a rule in it", () => {
     expect(shape("morning run 8am 45m daily")).toEqual({
@@ -635,6 +638,117 @@ describe("parseQuickAdd reads an offset from now", () => {
       startMin: 0,
       endMin: MINUTES_PER_DAY,
       allDay: true,
+    });
+  });
+});
+
+/* ---------------------------------- tasks ---------------------------------- */
+
+describe("parseQuickAdd reads a task from a deadline", () => {
+  /** What a task parse says, or `null` for anything that is not a task. */
+  const due = (input: string, reference = REFERENCE, now = NOW) => {
+    const parsed = parseQuickAdd(input, reference, now);
+    if (!parsed || parsed.kind !== "task") return null;
+    return { ...parsed, day: dayKey(parsed.day) };
+  };
+
+  it("reads a name, a deadline day and a deadline time", () => {
+    expect(due("report due fri 5pm")).toEqual({
+      kind: "task",
+      title: "report",
+      day: "2026-08-07",
+      dueMin: 17 * 60,
+      estimate: null,
+      priority: 0,
+    });
+  });
+
+  it.each([
+    "report due fri 5pm",
+    "report 5pm due fri",
+    "report due 5pm fri",
+    "report by fri at 5pm",
+  ])("reads the same task from %o", (input) => {
+    expect(due(input)).toEqual(due("report due fri 5pm"));
+  });
+
+  it("reads a day with no time as an all-day deadline", () => {
+    expect(due("taxes by 2026-09-14")).toMatchObject({ day: "2026-09-14", dueMin: null });
+  });
+
+  it("puts a time with no day on the day the palette is open on", () => {
+    expect(due("report due 17:00", day("2026-08-20"))).toMatchObject({
+      day: "2026-08-20",
+      dueMin: 17 * 60,
+    });
+  });
+
+  it("measures an offset deadline from now", () => {
+    expect(due("call back due in 2h")).toMatchObject({
+      title: "call back",
+      day: "2026-08-05",
+      dueMin: 12 * 60,
+    });
+  });
+
+  it.each([
+    { input: "report due fri 2h", estimate: 120 },
+    { input: "2h report due fri", estimate: 120 },
+    { input: "report due fri 1h30", estimate: 90 },
+  ])("reads a length in $input as the estimate", ({ input, estimate }) => {
+    expect(due(input)).toMatchObject({ title: "report", estimate });
+  });
+
+  it.each([
+    { input: "report due fri !", priority: 1 },
+    { input: "report due fri !!", priority: 2 },
+    { input: "report due fri 5pm 2h !", priority: 1 },
+  ])("reads the marks in $input as priority $priority", ({ input, priority }) => {
+    expect(due(input)).toMatchObject({ title: "report", priority });
+  });
+
+  // The marker counts only in front of the deadline it introduces.
+  it.each([
+    { input: "drop by the office 3pm", title: "drop by the office" },
+    { input: "stand by me tomorrow", title: "stand by me" },
+    { input: "due diligence call 3pm", title: "due diligence call" },
+    // A rule is not a deadline, so nothing marks this one and `due` stays text.
+    { input: "rent due every month", title: "rent due" },
+  ])("keeps $input an event", ({ input, title }) => {
+    expect(shape(input)?.title).toBe(title);
+  });
+
+  // The model has one deadline, no span and an estimate up to a day; a line
+  // asking for more is refused rather than quietly trimmed.
+  it.each([
+    "rent due fri every month",
+    "review due fri 13:00-14:00",
+    "thesis due fri 30h",
+    "drop by the office 3pm !",
+    "due fri",
+    "report due",
+  ])("refuses %o", (input) => {
+    expect(parseQuickAdd(input, REFERENCE, NOW)).toBeNull();
+  });
+
+  it("drafts the task the line describes", () => {
+    const parsed = parseQuickAdd("report due fri 5pm 2h !!", REFERENCE, NOW);
+    expect(parsed?.kind).toBe("task");
+    if (parsed?.kind !== "task") return;
+    expect(quickTaskDraft(parsed, "work")).toMatchObject({
+      title: "report",
+      calendarId: "work",
+      due: ms("2026-08-07 17:00"),
+      dueAllDay: false,
+      estimate: 120,
+      priority: 2,
+      done: false,
+    });
+    const allDay = parseQuickAdd("taxes by 2026-09-14", REFERENCE, NOW);
+    if (allDay?.kind !== "task") throw new Error("expected a task");
+    expect(quickTaskDraft(allDay, "work")).toMatchObject({
+      due: ms("2026-09-14"),
+      dueAllDay: true,
     });
   });
 });

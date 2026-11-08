@@ -193,14 +193,35 @@ export default function CommandPalette({
   }, [jumpDate, day, now, events, calendars, actions, onClose]);
 
   /**
-   * Quick-add: the whole line as one event, above everything else. It is safe
-   * at the top because `parseQuickAdd` returns nothing unless the line names
-   * more than a title — a plain search never grows a create row, and a bare
-   * date is a jump rather than an all-day event with no name.
+   * Quick-add: the whole line as one event or task, above everything else. It
+   * is safe at the top because `parseQuickAdd` returns nothing unless the line
+   * names more than a title — a plain search never grows a create row, and a
+   * bare date is a jump rather than an all-day event with no name.
    */
   const createRows: Row[] = useMemo(() => {
     const parsed = parseQuickAdd(query, day, now, defaultDuration);
     if (!parsed) return [];
+    const run = () => {
+      actions.quickAdd(parsed);
+      onClose();
+    };
+    if (parsed.kind === "task") {
+      const { title, day: on, dueMin, estimate, priority } = parsed;
+      // The Tasks section's own `DUE …` voice, then the guess and the rank,
+      // each only when the line said it, so the row reads back what was typed.
+      const due = `DUE ${formatRelativeDay(on, now)}${dueMin === null ? "" : ` ${formatTimeShort(atMinutes(on, dueMin), clock)}`}`;
+      const guess = estimate === null ? "" : ` · ${formatDuration(estimate)}`;
+      const rank = priority === 2 ? " · URGENT" : priority === 1 ? " · HIGH" : "";
+      return [
+        {
+          id: "create",
+          icon: <CircleDot {...CHROME_ICON_PROPS} />,
+          title: `Create task “${title}”`,
+          meta: <span className="label text-ink-3">{`${due}${guess}${rank}`}</span>,
+          run,
+        },
+      ];
+    }
     const { title, day: on, startMin, endMin, allDay, repeat } = parsed;
     // Printed before it is committed: this row creates without a review step,
     // so what it resolved to — the day, the span, the rule — has to be visible
@@ -217,10 +238,7 @@ export default function CommandPalette({
         meta: (
           <span className="label text-ink-3">{`${formatRelativeDay(on, now)} · ${when}${rule}`}</span>
         ),
-        run: () => {
-          actions.quickAdd(parsed);
-          onClose();
-        },
+        run,
       },
     ];
   }, [query, day, now, clock, defaultDuration, actions, onClose]);

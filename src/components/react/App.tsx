@@ -54,7 +54,7 @@ import { refreshFeed } from "@/lib/feeds";
 import { notify } from "@/lib/notify";
 import { startCloud } from "@/lib/cloudLink";
 import { startMirror } from "@/lib/mirrorLink";
-import { defaultStart } from "@/lib/quickadd";
+import { defaultStart, quickTaskDraft } from "@/lib/quickadd";
 import {
   MINUTES_PER_DAY,
   addDays,
@@ -1706,6 +1706,15 @@ function Shell() {
       fillFreeTime: () => fillFreeTime(),
       newEventAt: (startMin: number, endMin: number) => openDraft(startMin, endMin, day),
       quickAdd: (spec) => {
+        // A task has no span to clash with; its due pip lands on the day it names.
+        if (spec.kind === "task") {
+          store.addTask(quickTaskDraft(spec, defaultCalendar));
+          setPaletteOpen(false);
+          go({ day: spec.day, view: "day" });
+          cue("created", channels);
+          notify(`Added task “${spec.title}”`);
+          return;
+        }
         /**
          * Asked *before* the write, so the new event is not in the list it is
          * being compared against — and deliberately not asked at all for an

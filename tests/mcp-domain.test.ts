@@ -934,6 +934,21 @@ describe("performQuickAdd refuses a line it could not read rather than filing a 
     expect(mutated.events[0]!.repeat).toBe("weekly");
   });
 
+  it("a deadline line creates a task, not an event", () => {
+    const { mutated, message } = performQuickAdd(contents(), "report due 5pm 2h !", "2026-03-08");
+    expect.soft(mutated.events).toHaveLength(0);
+    expect.soft(mutated.tasks).toHaveLength(1);
+    expect.soft(mutated.tasks[0]).toMatchObject({
+      title: "report",
+      calendarId: CAL,
+      due: ms("2026-03-08 17:00"),
+      dueAllDay: false,
+      estimate: 120,
+      priority: 1,
+    });
+    expect.soft(message).toContain("due 2026-03-08 17:00");
+  });
+
   it("a bad reference date is refused before the line is even parsed", () => {
     expect(() => performQuickAdd(contents(), "lunch 1pm", "8 March")).toThrow(RefusalError);
   });

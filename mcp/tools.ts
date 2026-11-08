@@ -399,9 +399,11 @@ export function registerTools(server: McpServer, store: Store, pin?: string): vo
     "quick_add",
     {
       description:
-        "Creates an event from one line of text, through circal's own quick-add grammar — the same " +
-        'parser the app\'s own command palette uses. Understands things like "lunch tomorrow 1pm 45m" ' +
-        'and "gym every monday 7am". Returns the resolved event for confirmation.',
+        "Creates an event or a task from one line of text, through circal's own quick-add grammar — " +
+        "the same parser the app's own command palette uses. Understands things like \"lunch " +
+        'tomorrow 1pm 45m" and "gym every monday 7am"; "due" or "by" before the deadline makes a ' +
+        'task, where a length is its estimate and "!" or "!!" its priority ("report due fri 5pm 2h ' +
+        '!"). Returns the resolved record for confirmation.',
       inputSchema: z.strictObject({
         text: z.string(),
         date: dateKey(

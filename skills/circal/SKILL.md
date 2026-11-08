@@ -114,7 +114,7 @@ Subscriptions are read-only. Their calendar metadata is present, but pulled feed
 
 ## Create or change an event
 
-Choose an event for an appointment or span of time. Choose a task for work with a deadline. Prefer explicit `create_event` fields when a calendar, foreign timezone, recurrence rule or notes matter. `quick_add` immediately creates an event; it is not a preview or dry run.
+Choose an event for an appointment or span of time. Choose a task for work with a deadline. Prefer explicit `create_event` fields when a calendar, foreign timezone, recurrence rule or notes matter. `quick_add` immediately creates a record; it is not a preview or dry run. A line with `due` or `by` right before its deadline (`report due fri 5pm 2h !`) creates a task, where a length is the estimate and `!`/`!!` the priority; any other line creates an event.
 
 For a requested lunch, `quick_add` can anchor relative dates explicitly:
 

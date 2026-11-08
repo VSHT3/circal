@@ -773,6 +773,13 @@ hours past this moment. `in` in front of anything that is not a length is just a
 word — `dinner in Rome 8pm` keeps its name, and `checkup in 3 days` is still that
 day.
 
+Put **`due`** or **`by`** in front of the deadline and the line becomes a task
+instead: **`report due fri 5pm 2h !`**. A day with no time is due that day, a
+length is the estimate rather than a span, and `!` or `!!` marks it high or
+urgent. The marker counts only right before the deadline, so `drop by the
+office 3pm` is still an event. A task has one deadline and no rule, so
+`rent due fri every month` and `review due fri 13:00-14:00` make no row.
+
 Search is forgiving. `dsgn rev` finds "Design review", `reveiw` and `desgin`
 find it too, and results are ranked rather than filtered — whole words beat
 scattered letters, the start of a name beats the middle of one, and a hit in an
