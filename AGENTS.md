@@ -147,7 +147,7 @@ if (seeded !== day) {
 
 ## Runtime/Tooling Preferences
 
-- **Node ≥ 22.22.3**, **pnpm 11.2.2** (pinned, `packageManager`). Not Bun, not npm — `pnpm-lock.yaml`, `pnpm-workspace.yaml` authoritative. Floor `22.22.3` not `22.12.0`: `astro-eslint-parser` + `eslint-plugin-astro` require it by `engines`; below it, install prints two unsupported-engine warnings.
+- **Node ≥ 22.22.3**, **pnpm 12.18.0** (pinned, `packageManager`). Not Bun, not npm — `pnpm-lock.yaml`, `pnpm-workspace.yaml` authoritative. Floor `22.22.3` not `22.12.0`: `astro-eslint-parser` + `eslint-plugin-astro` require it by `engines`; below it, install prints two unsupported-engine warnings.
 - `pnpm-workspace.yaml` **not** monorepo marker; holds `allowBuilds` whitelist for native deps (`esbuild`, `@tailwindcss/oxide`, `lightningcss`, `sharp`, `workerd`). Add when new dep needs build script. **`@supabase/supabase-js` needs no entry** — pure JavaScript, no install script; entry would whitelist nonexistent build, telling next reader this dep compiles something.
 - Animation = **`motion`**, not `framer-motion` — `import { motion, useReducedMotion } from "motion/react"`; always honour `useReducedMotion`.
 - Chrome icons = `lucide-react`, `size={14}`–`15`, `strokeWidth={1.75}`. **Calendar marks = separate vocabulary**: 247 Phosphor `bold` paths vendored as data in `ui/marks.ts`, no dependency, lazy chunk, no static importer — see "Calendars and marks" before importing anywhere. Two vocabularies, two jobs: lucide = app talking, Phosphor = user choosing. Nothing in `ui/icons.tsx` may use lucide; no chrome may use a mark.

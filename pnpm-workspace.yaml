@@ -7,3 +7,9 @@ allowBuilds:
   lightningcss: true
   sharp: true
   workerd: true
+
+# `@napi-rs/wasm-runtime` takes `@emnapi/runtime` as a peer and pnpm would
+# satisfy it with the 2.0 beta, which crashes `@astrojs/check` on load
+# (`this.bridge.setLastError is not a function`) against `@emnapi/core` 1.x.
+overrides:
+  "@emnapi/runtime": ^1.11.3
