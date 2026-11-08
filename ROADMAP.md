@@ -23,14 +23,14 @@ the parent zone by itself.
 
 ## Tier 6 · Chores basket
 
-Settings cleanup pass · mark pinning · **a sitemap**
-(`@astrojs/sitemap`, four pages — worthless alone, worth one line when `/tour/`
-gives crawlers something to find). Gone from this basket, verified rather than
-built: the all-day drag reachability fix (a draw's sweep has been unbounded
-since the midnight-crossing drag — a whole turn from any start already lands an
-all-day draft, driven in a browser to confirm) and the `AGENTS.md` mcp/ refresh
-(done — the row now names both transports, the `Store` seam, `login` and the
-thirteen tools). The hand-edited-blob crash shipped as per-record hydration.
+Empty. Gone from this basket, verified rather than built: the all-day drag
+reachability fix (a draw's sweep has been unbounded since the midnight-crossing
+drag — a whole turn from any start already lands an all-day draft, driven in a
+browser to confirm), the `AGENTS.md` mcp/ refresh (done — the row now names both
+transports, the `Store` seam, `login` and the thirteen tools) and the settings
+cleanup pass (the 8 Nov redesign regrouped the panel into eight pages of one
+row shape). Shipped: the hand-edited-blob crash as per-record hydration, the
+sitemap, and mark pinning.
 
 ## Parked, with reasons
 

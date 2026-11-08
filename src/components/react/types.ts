@@ -607,6 +607,16 @@ export interface DialPlacement {
 }
 
 /**
+ * A complication on its way to the dial. The shell draws it, but the scale it
+ * draws at belongs to the position: `Dial` calls this with the dial's own `u`
+ * at `center` and with `WIDGET_U` on the eight outer tiles, so no geometry of
+ * the face is spelled a second time outside it.
+ */
+export interface DialWidget extends Omit<DialPlacement, "node"> {
+  node: (u: number) => ReactNode;
+}
+
+/**
  * The dial's complications, one interface each. They take the data they read
  * rather than `settings` whole: each is one reading, and the fields it needs
  * are the fields its own sentence names. `u` is the compact drawing's scale,

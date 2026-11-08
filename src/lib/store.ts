@@ -352,6 +352,14 @@ export interface Settings {
    */
   inheritMarks: boolean;
   /**
+   * The marks the user keeps at the top of every picker, in the order they
+   * were pinned. Synced rather than device-local: a mark is part of how the
+   * calendar is written, so the favourites belong with the calendar and not
+   * with the browser that happened to choose them. Capped at
+   * `PINNED_MARKS_MAX`, which is what keeps the pinned row a row.
+   */
+  pinnedMarks: string[];
+  /**
    * Whether the centre prints what the day is made of — booked against free.
    * Off: the ring already draws the shape, and this is the sentence version
    * of it, which not everybody wants under their agenda.
@@ -640,6 +648,9 @@ export const DEFAULT_SETTINGS: Settings = {
   // see `markOf`. A calendar's glyph repeated down every arc of the day is
   // decoration, so it is asked for rather than assumed.
   inheritMarks: false,
+  // Nothing pinned: the grid's own order is alphabetical, and a favourite is
+  // something a user names rather than something an install guesses.
+  pinnedMarks: [],
   // Off. The ring is already the picture of a day's load; the line under the
   // card is the same fact in words, and words earn their place by being asked
   // for.
@@ -971,6 +982,14 @@ export const LIFE_EXPECTANCY_RANGE = { min: 1, max: 150 } as const;
 export const YEAR_QUOTE_MAX = 72;
 
 /**
+ * How many marks may be pinned. Twelve is a row and a half of the compact
+ * grid's eight columns: enough for the handful of shapes a calendar actually
+ * reuses, few enough that the pinned group never becomes a second porthole
+ * onto the set the grid below it already shows.
+ */
+export const PINNED_MARKS_MAX = 12;
+
+/**
  * The stored values that can be wrong rather than merely absent: a place with
  * no zone cannot be shown in its own picker, a remembered device zone has to
  * be one `Intl` still resolves, a life span has to be a date and a number of
@@ -1017,6 +1036,17 @@ export function sane(settings: Settings): Settings {
             settings.stampedZones.filter((zone) => typeof zone === "string" && isZone(zone)),
           ),
         ]
+      : [],
+    // A list of marks is `stampedZones`' shape with another validator: junk
+    // and repeats go, order of pinning survives, and the cap is applied last
+    // so a long list keeps its oldest pins rather than losing all of them.
+    // `readMark` keeps a well-formed name this build carries no path for —
+    // a pin made on a newer build must not vanish on an older one.
+    pinnedMarks: Array.isArray(settings.pinnedMarks)
+      ? [...new Set(settings.pinnedMarks.map(readMark).filter((mark) => mark !== ""))].slice(
+          0,
+          PINNED_MARKS_MAX,
+        )
       : [],
     birth: /^\d{4}-\d{2}-\d{2}$/.test(settings.birth) ? settings.birth : "",
     lifeExpectancy: Number.isFinite(years)
@@ -2829,6 +2859,24 @@ export const store = {
       settings[`${item}At`] = availableDialPosition(settings, item, settings[`${item}At`]);
     }
     commit(withSettings(base, settings), false);
+  },
+
+  /**
+   * Pin a mark to the top of every picker, or take it off again. A new pin
+   * goes on the end, so the group reads in the order it was built rather than
+   * reshuffling itself whenever one more is added.
+   *
+   * `sane()` owns the rest: it is what drops a mark the validator refuses and
+   * what keeps the list inside `PINNED_MARKS_MAX`, so the twelfth pin is
+   * simply not taken rather than silently replacing an earlier one.
+   */
+  toggleMarkPin(mark: string) {
+    const base = fresh();
+    const pinned = base.settings.pinnedMarks;
+    const pinnedMarks = pinned.includes(mark)
+      ? pinned.filter((name) => name !== mark)
+      : [...pinned, mark];
+    commit(withSettings(base, sane({ ...base.settings, pinnedMarks })), false);
   },
 
   /* ----------------------------- subscriptions ---------------------------- */

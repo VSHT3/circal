@@ -27,16 +27,12 @@ and scan with the other machine. Three fields must not travel, by the rule `shar
 `stampedZones` (what _this_ browser's answer stamped) and `defaultCalendar` (an id that does not
 exist over there).
 
-**Settings cleanup.** Thirty-eight fields across the panel's balanced columns. Worth a pass for
-grouping and for rows that have drifted from the section they sit in.
-
 **Moon: position and text.** The sidebar's moon has no controls beyond on/off. Where it sits and
 whether it names the phase are both reasonable asks.
 
-**Marks: pinning, and more of them.** 247 Phosphor glyphs, searchable, and no way to keep the six
-you actually use at the top. Pinning is the cheaper half. Growing the set is allowed at ~180 gzipped
-bytes an icon and may **not** grow back onto the first frame — `ui/marks.ts` has no static importer
-and that is what took 42,936 bytes off the critical path.
+**Marks: more of them.** 247 Phosphor glyphs, searchable. Growing the set is allowed at ~180
+gzipped bytes an icon and may **not** grow back onto the first frame — `ui/marks.ts` has no static
+importer and that is what took 42,936 bytes off the critical path.
 
 ## undecided
 
@@ -51,8 +47,7 @@ stopwatch. Filed because it keeps coming back, not because it has an argument ye
 
 - **No seven-column grid.** The circle is the argument and a grid concedes it. Seven _dials_ do not,
   which is what ⌘E is.
-- **No anonymous relay, and still no second API route.** This entry forbade two things and only one
-  of them shipped, so it now says which. What is still refused is the _relay_: anonymous storage
+- **No anonymous relay.** What is refused is the _relay_: anonymous storage
   keyed by a memorable passphrase, which needs a TTL, size caps, rate limits and somebody answering
   abuse mail, and whose ciphertext is fetchable by anyone holding a guess — offline-brute-forceable
   unless it runs a real PAKE, which is not something to hand-roll here. What shipped is not that.
@@ -60,8 +55,7 @@ stopwatch. Filed because it keeps coming back, not because it has an argument ye
   is a guess against a row a stranger cannot fetch, and the passphrase stopped being the only thing
   between them and a calendar. "Nothing leaves this browser" is still the default and still the
   product: sync is off until somebody asks for it, and what leaves is a box sealed in the browser.
-  The route half is untouched — `supabase-js` talks straight to `*.supabase.co`, so `/api/feed`
-  remains the only thing the Worker serves.
+  Sync itself needs no Worker route: `supabase-js` talks straight to `*.supabase.co`.
 - **Do not add a ring to the dial.** Every radius costs `PAD` and legibility, and that face carries
   four plus two bands. The room is in the interior. Anything that is not a fact about the _day_ goes
   to the sidebar, which is where the moon went.

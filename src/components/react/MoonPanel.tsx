@@ -111,7 +111,7 @@ export default function MoonPanel({
               {phase.name}
             </span>
             <span
-              className="caption whitespace-nowrap tabular-nums"
+              className="caption truncate tabular-nums"
               style={compact ? { fontSize: `${9 * u}px`, lineHeight: 1.3 } : undefined}
             >
               {percent}% · {nextPhaseText(day, phase)}

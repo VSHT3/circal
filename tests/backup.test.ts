@@ -679,6 +679,27 @@ describe("readSettings", () => {
     expect(backup.ok && backup.settings).toMatchObject({ moon: true, moonAt });
   });
 
+  it("carries pinned marks through a whole backup, and reads a file without them as none", () => {
+    const pinnedMarks = ["house", "briefcase", "🏃"];
+    const backup = readBackup({
+      app: "circal",
+      calendars: [calendar()],
+      settings: { pinnedMarks },
+    });
+    expect(backup.ok && backup.settings.pinnedMarks).toEqual(pinnedMarks);
+    // A file written before marks could be pinned pinned none of them.
+    expect(readSettings({}).pinnedMarks).toEqual([]);
+  });
+
+  it.each([
+    { name: "a non-list", value: "house" },
+    { name: "a list of junk", value: [7, null, {}] },
+  ])("pinned marks read $name as none", ({ value }) => {
+    // Types only here: the store's `sane()` owns the cap, the duplicates and
+    // a name the mark validator refuses.
+    expect(readSettings({ pinnedMarks: value }).pinnedMarks).toEqual([]);
+  });
+
   it.each([
     { name: "absent", settings: {} },
     { name: "an older enabled moon", settings: { moon: true } },

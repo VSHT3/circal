@@ -106,7 +106,7 @@ import {
 import { ErrorBoundary } from "./ErrorBoundary";
 import type {
   AmbientMode,
-  DialPlacement,
+  DialWidget,
   EditScope,
   EditorTarget,
   ShellActions,
@@ -128,7 +128,6 @@ import {
   DueTasksWidget,
   LightLeftWidget,
   StreakWidget,
-  WIDGET_U,
   WeatherWidget,
 } from "./Widgets";
 import LifeView from "./LifeView";
@@ -2530,12 +2529,12 @@ function Shell() {
    * Built in `DIAL_ITEMS` order, which is the order a shared position stacks
    * in.
    */
-  const dialWidgets: DialPlacement[] = [];
+  const dialWidgets: DialWidget[] = [];
   if (settings.dailyNote && !inAmbient) {
     dialWidgets.push({
       item: "dailyNote",
       at: settings.dailyNoteAt,
-      node: (
+      node: () => (
         <DailyNote
           day={day}
           text={dayNotes.find((note) => note.day === dayKey(day))?.text ?? ""}
@@ -2550,7 +2549,7 @@ function Shell() {
     dialWidgets.push({
       item: "countdown",
       at: settings.countdownAt,
-      node: (
+      node: (u) => (
         <CountdownWidget
           events={visible}
           calendars={calendars}
@@ -2558,7 +2557,7 @@ function Shell() {
           now={now}
           clock={settings.clock}
           to={settings.countdownTo}
-          u={WIDGET_U}
+          u={u}
         />
       ),
     });
@@ -2567,20 +2566,20 @@ function Shell() {
     dialWidgets.push({
       item: "dueTasks",
       at: settings.dueTasksAt,
-      node: <DueTasksWidget tasks={tasks} now={now} u={WIDGET_U} />,
+      node: (u) => <DueTasksWidget tasks={tasks} now={now} u={u} />,
     });
   }
   if (settings.streak) {
     dialWidgets.push({
       item: "streak",
       at: settings.streakAt,
-      node: (
+      node: (u) => (
         <StreakWidget
           events={visible}
           calendars={calendars}
           calendarId={settings.streakCalendar}
           today={now}
-          u={WIDGET_U}
+          u={u}
         />
       ),
     });
@@ -2589,15 +2588,15 @@ function Shell() {
     dialWidgets.push({
       item: "weather",
       at: settings.weatherAt,
-      node: <WeatherWidget settings={settings} u={WIDGET_U} />,
+      node: (u) => <WeatherWidget settings={settings} u={u} />,
     });
   }
   if (settings.lightLeft) {
     dialWidgets.push({
       item: "lightLeft",
       at: settings.lightLeftAt,
-      node: (
-        <LightLeftWidget now={now} place={settings.place} clock={settings.clock} u={WIDGET_U} />
+      node: (u) => (
+        <LightLeftWidget now={now} place={settings.place} clock={settings.clock} u={u} />
       ),
     });
   }

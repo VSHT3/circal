@@ -273,6 +273,12 @@ export function readSettings(value: unknown): Settings {
     // Off unless the backup says so — the same reading its default takes, and
     // an inherited mark arriving unasked would remark every arc on the face.
     inheritMarks: value.inheritMarks === true,
+    // Types only, like `stampedZones`: `sane()` is what drops a mark the
+    // validator refuses, deduplicates and applies the cap. An absent list is
+    // a backup written before marks could be pinned, which pinned none.
+    pinnedMarks: Array.isArray(value.pinnedMarks)
+      ? value.pinnedMarks.filter((mark): mark is string => typeof mark === "string")
+      : [],
     // Off unless the backup says otherwise: absent means it was written
     // before the line existed, and it is not a line to arrive unasked.
     totals: value.totals === true,

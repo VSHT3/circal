@@ -51,6 +51,11 @@ export const settingsPatchSchema = z
     arcLabels: z.enum(ARC_LABEL_MODES),
     joinAdjacent: z.boolean(),
     inheritMarks: z.boolean(),
+    pinnedMarks: z
+      .array(z.string())
+      .describe(
+        "Marks kept at the top of every mark picker, each a Phosphor name or a single emoji; at most 12, no repeats.",
+      ),
     totals: z.boolean(),
     totalsAt: z.enum(TOTALS_POSITIONS),
     tickSound: z.boolean(),

@@ -24,6 +24,12 @@
  * row is exactly what you were comparing. Search is the real answer to
  * a list this long.
  *
+ * Pins are the third answer to the same length. A calendar reuses a
+ * handful of shapes, so `settings.pinnedMarks` keeps those at the top
+ * of both grids, in the order they were pinned and behind a rule. They
+ * are a setting rather than a device habit: the same calendar wants the
+ * same favourites on every machine it is read on.
+ *
  * Not in `ui/icons.tsx` beside the renderer it draws through: a picker
  * is chrome, so it speaks lucide and reaches for `primitives.tsx` and
  * `useFocusTrap`, and that file may use none of the three — it is the
@@ -34,9 +40,10 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { motion, useReducedMotion } from "motion/react";
-import { Maximize2, X } from "lucide-react";
+import { Maximize2, Pin, PinOff, X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { PINNED_MARKS_MAX, store, useStore } from "@/lib/store";
 import { useFocusTrap } from "@/components/react/hooks";
 import { IconButton } from "@/components/react/ui/primitives";
 import { CalendarMark, useAllMarks } from "@/components/react/ui/icons";
@@ -65,6 +72,74 @@ function matching(query: string, names: string[]): string[] {
 /** The name, said rather than keyed. */
 function spoken(name: string): string {
   return name.replace(/-/g, " ");
+}
+
+/**
+ * The pinned marks a query still answers, and the rest of the set with them
+ * taken out: a mark in two places at once in one grid is a second copy to
+ * compare against, which is the one thing a glyph grid cannot afford.
+ *
+ * The pins are matched directly rather than looked up in the table, so the
+ * group draws before the lazy chunk lands and an emoji pinned by an older
+ * build still appears — `bare()` empties an emoji, so a query simply never
+ * names one, which is the honest answer for a mark that has no word.
+ */
+function pinnedFirst(query: string, pins: string[], shown: string[]) {
+  const set = new Set(pins);
+  return { pinned: matching(query, pins), rest: shown.filter((name) => !set.has(name)) };
+}
+
+/**
+ * Pin the mark that is currently chosen, or take it off the group again.
+ *
+ * It acts on the selection rather than on what the pointer is over: a pin
+ * hidden behind a hover is a feature nobody finds, and the hovered cell is
+ * already how you choose. Two shapes of the one button, because the compact
+ * row is a row of 26px cells and an `IconButton` is 28 — see the browse
+ * button beside it, hand-rolled for exactly that reason. Disabled says which
+ * of the two reasons it is: nothing chosen, or the group already full.
+ */
+function PinToggle({ icon, pins, compact }: { icon: string; pins: string[]; compact: boolean }) {
+  const pinned = pins.includes(icon);
+  const full = !pinned && pins.length >= PINNED_MARKS_MAX;
+  const label =
+    icon === ""
+      ? "Pick a mark to pin it"
+      : full
+        ? `Pinned marks are full (${PINNED_MARKS_MAX})`
+        : pinned
+          ? `Unpin ${spoken(icon)}`
+          : `Pin ${spoken(icon)}`;
+  const glyph = pinned ? (
+    <PinOff size={compact ? 14 : 15} strokeWidth={1.75} />
+  ) : (
+    <Pin size={compact ? 14 : 15} strokeWidth={1.75} />
+  );
+  const onClick = () => store.toggleMarkPin(icon);
+  if (!compact) {
+    return (
+      <IconButton label={label} active={pinned} disabled={icon === "" || full} onClick={onClick}>
+        {glyph}
+      </IconButton>
+    );
+  }
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-pressed={pinned}
+      disabled={icon === "" || full}
+      onClick={onClick}
+      className={cn(
+        "grid size-[26px] shrink-0 place-items-center rounded-[7px] text-ink-2 transition-colors",
+        "hover:bg-(--veil-08) hover:text-ink disabled:pointer-events-none disabled:opacity-35",
+        pinned && "bg-(--veil-10) text-ink",
+      )}
+    >
+      {glyph}
+    </button>
+  );
 }
 
 /** What both surfaces need to ask the question and answer it. */
@@ -339,11 +414,14 @@ function usePeek() {
 function MarkBrowser({
   opener,
   onClose,
+  pins,
   ...fields
 }: MarkFieldsProps & {
   /** The button that opened this, for focus to go back to. */
   opener: RefObject<HTMLElement | null>;
   onClose: () => void;
+  /** The pinned group, read once by the picker that owns this one. */
+  pins: string[];
 }) {
   const reducedMotion = useReducedMotion();
 
@@ -368,6 +446,7 @@ function MarkBrowser({
   // grid renders empty (not "no match") until it arrives whole.
   const all = useAllMarks();
   const shown = matching(fields.query, all ? Object.keys(all) : []);
+  const { pinned, rest } = pinnedFirst(fields.query, pins, shown);
 
   const peeked = usePeek();
 
@@ -400,6 +479,7 @@ function MarkBrowser({
           {/* The count is the one thing this surface knows that the row does
               not: with a query it says how much of the set is left. */}
           <span className="caption shrink-0 tabular-nums">{shown.length}</span>
+          <PinToggle icon={fields.icon} pins={pins} compact={false} />
           <IconButton label="Close" onClick={onClose}>
             <X size={15} strokeWidth={1.75} />
           </IconButton>
@@ -412,23 +492,45 @@ function MarkBrowser({
           {...peeked.handlers}
           className="no-scrollbar grid flex-1 grid-cols-[repeat(auto-fill,minmax(46px,1fr))] content-start gap-1 overflow-y-auto p-3"
         >
-          {all && shown.length === 0 ? (
+          {all && pinned.length === 0 && rest.length === 0 ? (
             <NoMatch className="col-span-full py-2" />
           ) : (
-            shown.map((name) => (
-              <MarkCell
-                key={name}
-                name={name}
-                color={fields.color}
-                selected={fields.icon === name}
-                size={26}
-                className="aspect-square w-full"
-                onPick={() => {
-                  fields.onChange(name);
-                  onClose();
-                }}
-              />
-            ))
+            <>
+              {pinned.map((name) => (
+                <MarkCell
+                  key={`pinned:${name}`}
+                  name={name}
+                  color={fields.color}
+                  selected={fields.icon === name}
+                  size={26}
+                  className="aspect-square w-full"
+                  onPick={() => {
+                    fields.onChange(name);
+                    onClose();
+                  }}
+                />
+              ))}
+              {/* A rule rather than a heading: the group is the pins the user
+                  put there, and a word over it would be the only label in a
+                  surface that otherwise names nothing. */}
+              {pinned.length > 0 && (
+                <span aria-hidden className="col-span-full h-px bg-(--veil-15)" />
+              )}
+              {rest.map((name) => (
+                <MarkCell
+                  key={name}
+                  name={name}
+                  color={fields.color}
+                  selected={fields.icon === name}
+                  size={26}
+                  className="aspect-square w-full"
+                  onPick={() => {
+                    fields.onChange(name);
+                    onClose();
+                  }}
+                />
+              ))}
+            </>
           )}
         </div>
         {peeked.at && <MarkTip at={peeked.at} />}
@@ -457,6 +559,13 @@ export function MarkPicker({
   const opener = useRef<HTMLElement | null>(null);
   const all = useAllMarks();
   const shown = matching(fields.query, all ? Object.keys(all) : []);
+  /** The pins, read straight off the store rather than threaded in: all four
+   *  editors open this picker and none of them has anything to do with a
+   *  favourite, so a prop would be four files forwarding a setting they never
+   *  look at. `store.toggleMarkPin` writes it the same way `Settings.tsx`
+   *  writes its own switches. */
+  const pins = useStore().settings.pinnedMarks;
+  const { pinned, rest } = pinnedFirst(fields.query, pins, shown);
   /** The same bubble as the fullscreen grid's, at 26px: one behaviour at both
    *  sizes, and it is portalled, so the card's own clipped edge is not its
    *  problem. */
@@ -466,11 +575,12 @@ export function MarkPicker({
     <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col gap-2 py-1.5">
       <div className="flex items-center gap-2">
         <MarkFields {...fields} />
-        {/* Hand-rolled at the row's own 26px rather than an `IconButton`,
-            which is 28 and grows to 40 on a finger: in a row of 26px fields
-            that would set the row's height from the one control that is not a
-            field, and take the width out of the search box. It is a cell of
+        {/* Both hand-rolled at the row's own 26px rather than `IconButton`s,
+            which are 28 and grow to 40 on a finger: in a row of 26px fields
+            that would set the row's height from the two controls that are not
+            fields, and take the width out of the search box. They are cells of
             this row, the same as the swatch at the other end of it. */}
+        <PinToggle icon={fields.icon} pins={pins} compact />
         <button
           type="button"
           title="Browse all marks"
@@ -502,24 +612,42 @@ export function MarkPicker({
         {...peeked.handlers}
         className="no-scrollbar grid min-h-0 shrink grow basis-[108px] grid-cols-8 gap-1 overflow-y-auto"
       >
-        {all && shown.length === 0 ? (
+        {all && pinned.length === 0 && rest.length === 0 ? (
           <NoMatch className="col-span-8 py-2" />
         ) : (
-          shown.map((name) => (
-            <MarkCell
-              key={name}
-              name={name}
-              color={fields.color}
-              selected={fields.icon === name}
-              size={15}
-              className="aspect-square w-full"
-              onPick={() => fields.onChange(name)}
-            />
-          ))
+          <>
+            {pinned.map((name) => (
+              <MarkCell
+                key={`pinned:${name}`}
+                name={name}
+                color={fields.color}
+                selected={fields.icon === name}
+                size={15}
+                className="aspect-square w-full"
+                onPick={() => fields.onChange(name)}
+              />
+            ))}
+            {/* The pins and the set, told apart by a rule across the grid: a
+                heading would cost a row of the four this porthole has. */}
+            {pinned.length > 0 && <span aria-hidden className="col-span-8 h-px bg-(--veil-15)" />}
+            {rest.map((name) => (
+              <MarkCell
+                key={name}
+                name={name}
+                color={fields.color}
+                selected={fields.icon === name}
+                size={15}
+                className="aspect-square w-full"
+                onPick={() => fields.onChange(name)}
+              />
+            ))}
+          </>
         )}
       </div>
       {peeked.at && !browsing && <MarkTip at={peeked.at} />}
-      {browsing && <MarkBrowser {...fields} opener={opener} onClose={() => onBrowse(false)} />}
+      {browsing && (
+        <MarkBrowser {...fields} pins={pins} opener={opener} onClose={() => onBrowse(false)} />
+      )}
     </div>
   );
 }

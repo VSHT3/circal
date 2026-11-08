@@ -40,7 +40,8 @@ import { useElementSize, useHotkeys } from "./hooks";
 import Face, { GHOST_ALPHA, SLOT_ALPHA, type FaceGhost, type Grip } from "./Face";
 import CenterPanel from "./CenterPanel";
 import MoonPanel from "./MoonPanel";
-import type { DialPlacement } from "./types";
+import { WIDGET_U } from "./Widgets";
+import type { DialPlacement, DialWidget } from "./types";
 
 /**
  * A drag in flight, as the event it will commit. The shell folds it into the
@@ -76,10 +77,11 @@ export interface DialProps {
   settings: Settings;
   /**
    * Everything the nine dial positions place, drawn by the shell: the daily
-   * note and the five complications. The moon is added here, since its
-   * centre placement is sized in this component's units.
+   * note and the five complications. Each arrives as a function of the unit
+   * it draws at, since that unit is this component's number. The moon is
+   * added here, since its centre placement is sized in this component's units.
    */
-  widgets: DialPlacement[];
+  widgets: DialWidget[];
   /**
    * Where the second zone is, for its own band on its own rim — derived by the
    * shell from `settings.secondZone`, so it is not a setting itself. Its two
@@ -483,11 +485,19 @@ export default function Dial({
 
   const u = Math.min(width, height) / VIEW_SIZE;
 
+  // Centred complications scale with the face, like the centred moon; the
+  // eight outer tiles sit on the stage and keep one size, `WIDGET_U`.
+  const placed: DialPlacement[] = widgets.map((widget) => ({
+    ...widget,
+    node: widget.node(widget.at === "center" ? u : WIDGET_U),
+  }));
+
   /**
    * The moon is drawn here rather than by the shell, because the centre
    * position scales with the dial and `u` is this component's number. Every
-   * other placed item arrives already drawn; the moon joins the front of the
-   * list so a shared corner reads moon first, as it always has.
+   * other placed item arrives as a function of that same unit; the moon joins
+   * the front of the list so a shared corner reads moon first, as it always
+   * has.
    */
   const items: DialPlacement[] = moon
     ? [
@@ -500,13 +510,13 @@ export default function Dial({
               theme={theme}
               detail={moonDetail}
               compact
-              u={moonAt === "center" ? u : 1.3}
+              u={moonAt === "center" ? u : WIDGET_U}
             />
           ),
         },
-        ...widgets,
+        ...placed,
       ]
-    : widgets;
+    : placed;
 
   /**
    * The face's own brightness. Full while the sun is up where you are, down

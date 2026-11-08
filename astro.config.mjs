@@ -2,6 +2,7 @@
 import { defineConfig } from "astro/config";
 
 import react from "@astrojs/react";
+import sitemap from "@astrojs/sitemap";
 import tailwindcss from "@tailwindcss/vite";
 
 // Three static pages, one island, and only the first has it.
@@ -23,5 +24,7 @@ export default defineConfig({
     plugins: [tailwindcss()],
   },
 
-  integrations: [react()],
+  // Four crawlable pages, and only those: the integration lists HTML routes, so
+  // the `/mcp.json` and `/downloads/` endpoints stay out without a filter.
+  integrations: [react(), sitemap()],
 });

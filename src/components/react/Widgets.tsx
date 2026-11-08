@@ -357,7 +357,9 @@ export function WeatherWidget({ settings, u }: WeatherWidgetProps) {
     return (
       <Widget
         u={u}
-        aria={`Weather: ${state === "failed" ? "unavailable" : "loading"}`}
+        // Named the way a reading names it, so a listener learns which place
+        // has no answer rather than only that one is missing.
+        aria={state === "failed" ? `Weather in ${place.label}: unavailable` : "Weather: loading"}
         head={head}
         caption={<span className="truncate">{caption}</span>}
       />

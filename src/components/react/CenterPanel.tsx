@@ -36,7 +36,7 @@ import { EASE, MODE_MS, MOOD_MS } from "@/lib/motion";
 import { leadOf } from "@/lib/remind";
 import { placeName } from "@/lib/travel";
 import { cn } from "@/lib/utils";
-import type { Settings, TotalsPosition } from "@/lib/store";
+import { TOTALS_POSITIONS, type Settings, type TotalsPosition } from "@/lib/store";
 import type { DialPlacement } from "./types";
 
 export interface CenterPanelProps {
@@ -110,6 +110,12 @@ const IMMINENT_MS = 5 * 60_000;
  * The stage is the whole view panel, not the dial's square, so the corners
  * are the window's corners — which on any wide window is the empty black the
  * circle never reaches.
+ *
+ * Each is one cell of the nine the positions name, laid out row-major in
+ * `TOTALS_POSITIONS` order. Cells rather than eight stacked layers of the
+ * whole stage: a layer gave every tile the full width, so at 360 the
+ * countdown ran under the daylight reading and the moon under the totals
+ * line. A tile now has a third of the row and truncates inside it.
  */
 const CORNERS: Record<Exclude<TotalsPosition, "center">, string> = {
   "top-left": "items-start justify-start",
@@ -672,31 +678,45 @@ export default function CenterPanel({
         </AnimatePresence>
       </div>
 
-      {/* Complications sharing a position stack rather than cover each other. */}
-      {Object.entries(CORNERS).map(([position, placement]) => {
-        const placedTotals = totalsAt === position ? totalsLine : null;
-        const placed = items.filter((entry) => entry.at === position);
-        if (!placedTotals && placed.length === 0) return null;
-        return (
-          <div key={position} className={cn("absolute inset-0 flex p-4", placement)}>
-            <div
-              className={cn(
-                "flex max-w-full flex-col gap-2",
-                position.endsWith("left")
-                  ? "items-start"
-                  : position.endsWith("right")
-                    ? "items-end"
-                    : "items-center",
-              )}
-            >
-              <AnimatePresence initial={false}>{placedTotals}</AnimatePresence>
-              {placed.map((entry) => (
-                <div key={entry.item}>{entry.node}</div>
-              ))}
+      {/* One cell per tile, row-major, so a tile can crowd its neighbour out
+          of room but never draw over it. The gutter is the stack's own gap, so
+          two tiles that fill their cells still read as two readings. */}
+      <div
+        className="absolute inset-0 grid p-4"
+        style={{ gridTemplateColumns: "1fr auto 1fr", gridTemplateRows: "1fr 1fr 1fr", gap: "8px" }}
+      >
+        {TOTALS_POSITIONS.map((position) => {
+          // The middle cell is empty: `center` hangs under the card, and what
+          // it leaves here is the room the eight around it share.
+          if (position === "center") return <div key={position} />;
+          const placedTotals = totalsAt === position ? totalsLine : null;
+          const placed = items.filter((entry) => entry.at === position);
+          return (
+            <div key={position} className={cn("flex min-w-0", CORNERS[position])}>
+              {/* Complications sharing a position stack rather than cover each other. */}
+              <div
+                className={cn(
+                  "flex max-w-full flex-col gap-2",
+                  position.endsWith("left")
+                    ? "items-start"
+                    : position.endsWith("right")
+                      ? "items-end"
+                      : "items-center",
+                )}
+              >
+                <AnimatePresence initial={false}>{placedTotals}</AnimatePresence>
+                {/* Each reading is capped at the cell, so a long one truncates
+                    in its own third rather than running into its neighbour. */}
+                {placed.map((entry) => (
+                  <div key={entry.item} className="max-w-full">
+                    {entry.node}
+                  </div>
+                ))}
+              </div>
             </div>
-          </div>
-        );
-      })}
+          );
+        })}
+      </div>
     </div>
   );
 }

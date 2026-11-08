@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { at, attendee, calendar, dailyNote, ms, event, plan, task, MemoryStorage } from "./helpers";
 import {
+  ICON_NAME_MAX,
   instantKey,
   PALETTE,
   REMIND_INHERIT,
@@ -13,6 +14,7 @@ import {
   DEFAULT_SETTINGS,
   LIFE_EXPECTANCY_RANGE,
   MOON_DETAILS,
+  PINNED_MARKS_MAX,
   TOTALS_POSITIONS,
   dayCopies,
   duplicateOf,
@@ -2057,6 +2059,45 @@ describe("corner widgets", () => {
   });
 });
 
+describe("pinned marks", () => {
+  it("pins a mark, unpins it on a second press, and keeps the pins across a reload", async () => {
+    const s = await freshStore();
+    s.store.toggleMarkPin("house");
+    s.store.toggleMarkPin("briefcase");
+    // Order of pinning, not alphabetical: the group must not reshuffle
+    // itself when one more mark is added to it.
+    expect(s.store.snapshot().settings.pinnedMarks).toEqual(["house", "briefcase"]);
+
+    const reloaded = await freshStore(s.storage);
+    expect(reloaded.store.snapshot().settings.pinnedMarks).toEqual(["house", "briefcase"]);
+
+    reloaded.store.toggleMarkPin("house");
+    expect(reloaded.store.snapshot().settings.pinnedMarks).toEqual(["briefcase"]);
+    const again = await freshStore(reloaded.storage);
+    expect(again.store.snapshot().settings.pinnedMarks).toEqual(["briefcase"]);
+  });
+
+  it("stamps settingsAt and records no undo step, like every other setting", async () => {
+    const s = await freshStore();
+    const before = s.store.snapshot().settingsAt;
+    s.store.toggleMarkPin("house");
+    expect(s.store.snapshot().settingsAt).toBeGreaterThanOrEqual(before);
+    expect(s.store.snapshot().settingsAt).toBeGreaterThan(0);
+    // `record: false`, so there is nothing to undo onto.
+    expect(s.store.undo()).toBe(false);
+  });
+
+  it("refuses the pin past the cap rather than dropping an older one", async () => {
+    const s = await freshStore();
+    for (let i = 0; i < PINNED_MARKS_MAX; i++) s.store.toggleMarkPin(`mark-${i}`);
+    s.store.toggleMarkPin("one-too-many");
+    const pinned = s.store.snapshot().settings.pinnedMarks;
+    expect(pinned).toHaveLength(PINNED_MARKS_MAX);
+    expect(pinned).not.toContain("one-too-many");
+    expect(pinned[0]).toBe("mark-0");
+  });
+});
+
 describe("sane() via parsing a stored blob", () => {
   it("a malformed stored birth is dropped to empty, the same as the setLife path", async () => {
     const storage = new MemoryStorage();
@@ -2149,6 +2190,64 @@ describe("sane() via parsing a stored blob", () => {
     );
     const s = await freshStore(storage);
     expect(s.store.snapshot().settings.stampedZones).toEqual([]);
+  });
+
+  it.each([
+    { name: "a name past the length cap", stored: ["house", "a".repeat(ICON_NAME_MAX + 1)] },
+    { name: "an entry that is not a string", stored: ["house", 7] },
+    { name: "an empty entry", stored: ["house", ""] },
+    { name: "the duplicates among them", stored: ["house", "house"] },
+  ])("pinnedMarks: drops $name", async ({ stored }) => {
+    // Same shape as `stampedZones`, through `readMark`: a pin nothing can
+    // draw is a cell in the group that answers no click.
+    const storage = new MemoryStorage();
+    storage.setItem(
+      KEY,
+      JSON.stringify({
+        schema: 2,
+        events: [],
+        calendars: [],
+        feeds: {},
+        settings: { pinnedMarks: stored },
+      }),
+    );
+    const s = await freshStore(storage);
+    expect(s.store.snapshot().settings.pinnedMarks).toEqual(["house"]);
+  });
+
+  it("pinnedMarks: keeps the oldest pins when a stored list is over the cap", async () => {
+    // Capped from the front, so a blob written by a build with a larger cap
+    // loses the newest pins rather than every one of them.
+    const stored = Array.from({ length: PINNED_MARKS_MAX + 3 }, (_, i) => `mark-${i}`);
+    const storage = new MemoryStorage();
+    storage.setItem(
+      KEY,
+      JSON.stringify({
+        schema: 2,
+        events: [],
+        calendars: [],
+        feeds: {},
+        settings: { pinnedMarks: stored },
+      }),
+    );
+    const s = await freshStore(storage);
+    expect(s.store.snapshot().settings.pinnedMarks).toEqual(stored.slice(0, PINNED_MARKS_MAX));
+  });
+
+  it("pinnedMarks: anything that is not a list becomes one", async () => {
+    const storage = new MemoryStorage();
+    storage.setItem(
+      KEY,
+      JSON.stringify({
+        schema: 2,
+        events: [],
+        calendars: [],
+        feeds: {},
+        settings: { pinnedMarks: "house" },
+      }),
+    );
+    const s = await freshStore(storage);
+    expect(s.store.snapshot().settings.pinnedMarks).toEqual([]);
   });
 
   it("a place with a zone field survives", async () => {
