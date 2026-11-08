@@ -683,6 +683,14 @@ the file is connected, anything that can read that file can read and change
 your calendar. Nothing goes over the network for it, and nothing about it asks
 you to sign in to anything.
 
+An agent built into the browser needs none of that. Where Chrome offers
+[WebMCP](https://developer.chrome.com/docs/ai/webmcp/imperative-api), the open
+tab registers seven tools with it: list a day, find free time, search, list
+tasks, quick-add a line, tick a task, and open a day on the dial. The agent
+works on the calendar in that tab, so nothing is set up and nothing leaves the
+device. It can only add and tick, and what it adds toasts and undoes like a
+line you typed yourself.
+
 ## The cloud copy
 
 Optional, off, and in **Settings** → **Data** → **Sync**. It holds one copy of the whole

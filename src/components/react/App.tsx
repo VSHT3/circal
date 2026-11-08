@@ -11,6 +11,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { Clock } from "@/lib/time";
+import type { ModelContextLike, WebMcpHost } from "@/lib/webmcp";
 import {
   NEVER,
   REMIND_INHERIT,
@@ -1866,6 +1867,52 @@ function Shell() {
       channels,
     ],
   );
+
+  /**
+   * WebMCP: the calendar's tools for the browser's own agent, registered only
+   * where the browser offers `document.modelContext`, so everywhere else this
+   * costs one property check and the chunk is never fetched. The agent's
+   * writes reach the shell through this ref, so a quick-add from an agent
+   * toasts, lands on its day and undoes exactly as a typed one does.
+   */
+  const agentShell = useRef({ actions, tickTask });
+  useEffect(() => {
+    agentShell.current = { actions, tickTask };
+  }, [actions, tickTask]);
+  useEffect(() => {
+    const context = (document as Document & { modelContext?: ModelContextLike }).modelContext;
+    if (!context) return;
+    const controller = new AbortController();
+    const host: WebMcpHost = {
+      read: () => {
+        const snap = store.snapshot();
+        return {
+          events: [...snap.events, ...Object.values(snap.feeds).flat()],
+          calendars: snap.calendars,
+          tasks: snap.tasks,
+          wakingFrom: snap.settings.wakingFrom,
+          wakingTo: snap.settings.wakingTo,
+          defaultDuration: snap.settings.defaultDuration,
+        };
+      },
+      quickAdd: (spec) => agentShell.current.actions.quickAdd(spec),
+      toggleTask: (id) => {
+        const task = store.snapshot().tasks.find((t) => t.id === id);
+        if (task) agentShell.current.tickTask(id, !task.done, new Date(task.due));
+      },
+      openDay: (day) => agentShell.current.actions.goDay(day),
+      now: () => new Date(),
+    };
+    import("@/lib/webmcp")
+      .then(({ registerWebMcp }) => registerWebMcp(context, host, controller.signal))
+      // An experimental API refusing a registration (an unmount racing it, a
+      // browser revision that changed the shape) must not reach the error
+      // boundary: the calendar works the same without an agent.
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) console.warn("WebMCP tools not registered", error);
+      });
+    return () => controller.abort();
+  }, []);
 
   const step = useCallback(
     (delta: number) => {

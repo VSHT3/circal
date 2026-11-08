@@ -18,19 +18,6 @@ the parent zone by itself.
 
 ## Tier 4 · Spread the product (parallel-friendly)
 
-- **WebMCP, natively.** A new browser standard (`document.modelContext`,
-  experimental in Chrome 146): a page registers tools an _in-browser_ agent can
-  call, so the agent drives the app instead of guessing at its DOM. This is the
-  fourth assistant door and the most circal-shaped of all of them — the agent,
-  the tools and the calendar are all in the same browser, so nothing new leaves
-  it and no key moves anywhere. One feature-detected module in the island,
-  registering the domain layer the MCP server already exposes (list a day,
-  quick-add, free slots; writes keep the same scope-question refusals). Costs a
-  lazy chunk and a careful think about which write verbs an in-page agent gets.
-  Deliberately **not** Cloudflare's dashboard toggle: that injects an
-  edge-served script into every page — a third party's code inside an
-  end-to-end-encrypted app — and its two packs (C2PA images, a same-origin
-  `/mcp` proxy) fit a product circal is not. Native or nothing.
 - **`/mac/`** — only when the app bundle is actually distributed; one page, one
   download, the four bridges in a sentence each.
 

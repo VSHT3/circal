@@ -82,6 +82,15 @@ const registerServiceWorker = `window.addEventListener("load",()=>{navigator.ser
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content={ogImage} />
     {
+      /* WebMCP is an origin trial: Chrome exposes `document.modelContext` on
+         this origin only with a registered token. Unset, nothing is emitted. */
+    }
+    {
+      import.meta.env.PUBLIC_WEBMCP_TRIAL_TOKEN && (
+        <meta http-equiv="origin-trial" content={import.meta.env.PUBLIC_WEBMCP_TRIAL_TOKEN} />
+      )
+    }
+    {
       /* Only in production: a worker caching `astro dev`'s output would serve
          a stale bundle over the one that just hot-reloaded. */
     }
