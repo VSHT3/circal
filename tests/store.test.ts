@@ -17,7 +17,7 @@ import {
   dayCopies,
   duplicateOf,
 } from "@/lib/store";
-import { readBackup, readEvent, readTask } from "@/lib/backup";
+import { readBackup, readCalendar, readEvent, readTask } from "@/lib/backup";
 import { mirrorDigest, readMirrorFile, serialiseMirror, type MirrorContents } from "@/lib/mirror";
 import { cloudTake } from "@/lib/cloudLink";
 import type { Mergeable } from "@/lib/merge";
@@ -2413,6 +2413,72 @@ describe("a corrupted blob", () => {
     // Hydration is lazy, at the first subscribe: nothing has been read yet.
     withWindow(() => s.subscribe(() => {}));
     expect(spy).toHaveBeenCalledWith(expect.stringContaining("could not be read"), "error");
+  });
+});
+
+describe("a hand-edited blob", () => {
+  /** One good record of each kind beside entries no build ever wrote. */
+  const edited = () => ({
+    schema: 2,
+    events: [null, "x", 7, event({ id: "kept", calendarId: "cal-work" })],
+    calendars: [null, calendar({ id: "cal-work" })],
+    tasks: [null, task({ id: "kept-task" })],
+  });
+
+  it("drops the entries it cannot read and keeps every record it can", async () => {
+    const storage = new MemoryStorage();
+    storage.setItem(KEY, JSON.stringify(edited()));
+    const s = await freshStore(storage);
+    const spy = vi.spyOn(s.notify, "notify");
+    withWindow(() => s.subscribe(() => {}));
+    const snap = s.store.snapshot();
+    expect(spy).not.toHaveBeenCalledWith(expect.stringContaining("could not be read"), "error");
+    expect(snap.events.map((e) => e.id)).toEqual(["kept"]);
+    expect(snap.calendars.map((c) => c.id)).toEqual(["cal-work"]);
+    expect(snap.tasks.map((t) => t.id)).toEqual(["kept-task"]);
+  });
+
+  it("hydrates wrong-typed fields to records the backup validators read back unchanged", async () => {
+    const storage = new MemoryStorage();
+    const { id: _id, calendarId: _cal, ...anonymous } = event({ start: "2026-03-08 11:00" });
+    storage.setItem(
+      KEY,
+      JSON.stringify({
+        schema: 2,
+        events: [
+          {
+            ...event({ id: "typed" }),
+            title: 5,
+            allDay: "yes",
+            location: null,
+            url: 3,
+            notes: {},
+            color: 9,
+          },
+          anonymous,
+          { ...event({ id: "no-start" }), start: "09:00" },
+        ],
+        calendars: [
+          { ...calendar({ id: "cal-work" }), name: 4, color: null, visible: "no" },
+          { ...calendar(), id: "" },
+        ],
+        tasks: [
+          { ...task({ id: "typed-task" }), title: 1, notes: null },
+          { ...task(), id: 7 },
+          { ...task({ id: "no-due" }), due: "friday" },
+        ],
+      }),
+    );
+    const { store } = await freshStore(storage);
+    const { events, calendars, tasks } = store.snapshot();
+    // Exactly what a backup or the cloud copy would make of the same records,
+    // so the two never disagree about this document.
+    expect(events.map((e) => readEvent(e))).toEqual(events);
+    expect(calendars.map((c) => readCalendar(c))).toEqual(calendars);
+    expect(tasks.map((t) => readTask(t))).toEqual(tasks);
+    expect(events.map((e) => e.id)).toEqual(["typed", readEvent(anonymous)!.id]);
+    expect(calendars.map((c) => c.name)).toEqual(["cal-work"]);
+    expect(tasks.map((t) => t.id)).toEqual(["typed-task"]);
   });
 });
 

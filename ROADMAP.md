@@ -34,25 +34,16 @@ the parent zone by itself.
 - **`/mac/`** — only when the app bundle is actually distributed; one page, one
   download, the four bridges in a sentence each.
 
-## Tier 5 · Ink-earners (small; between big things)
-
-- **Typical-weekday ghost** (TODO.md). Past instances of the viewed weekday, faint,
-  on the same lanes. The one idea that says something the calendar does not
-  literally contain.
-
 ## Tier 6 · Chores basket
 
 Settings cleanup pass · mark pinning · **a sitemap**
 (`@astrojs/sitemap`, four pages — worthless alone, worth one line when `/tour/`
-gives crawlers something to find) · a hand-crafted-blob crash: valid JSON in
-`circal.v1` with fields no real build ever omitted takes the dial into the
-error boundary — the boundary behaves (backup offered, data whole) and the
-shape needs a hand edit, so it is a hardening note, not a bug. Gone from this
-basket, verified rather than built: the all-day drag reachability fix (a draw's
-sweep has been unbounded since the midnight-crossing drag — a whole turn from
-any start already lands an all-day draft, driven in a browser to confirm) and
-the `AGENTS.md` mcp/ refresh (done — the row now names both transports, the
-`Store` seam, `login` and the thirteen tools).
+gives crawlers something to find). Gone from this basket, verified rather than
+built: the all-day drag reachability fix (a draw's sweep has been unbounded
+since the midnight-crossing drag — a whole turn from any start already lands an
+all-day draft, driven in a browser to confirm) and the `AGENTS.md` mcp/ refresh
+(done — the row now names both transports, the `Store` seam, `login` and the
+thirteen tools). The hand-edited-blob crash shipped as per-record hydration.
 
 ## Parked, with reasons
 

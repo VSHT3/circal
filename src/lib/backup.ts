@@ -12,7 +12,7 @@
  * was", including calendars and settings.
  * ------------------------------------------------------------------ */
 
-import { fnv1a, fromIcs, toIcs } from "./ics";
+import { derivedEventId, fromIcs, toIcs } from "./ics";
 import { isThemeName } from "./theme";
 import { placeForZone } from "./places";
 import {
@@ -398,17 +398,6 @@ export function readSettings(value: unknown): Settings {
 }
 
 /**
- * The id an event with none of its own gets: its own content, hashed. Enough
- * fields to separate two records that are genuinely different, and every one
- * of them a field the exporter wrote — a `seriesKey` is in there because an
- * override sits on the same day as the instance it replaces.
- */
-function derivedId(value: Record<string, unknown>, start: number, end: number): string {
-  const text = (key: string) => (typeof value[key] === "string" ? (value[key] as string) : "");
-  return `${start}-${fnv1a([start, end, text("title"), text("location"), text("seriesKey")].join("|"))}`;
-}
-
-/**
  * A backup is external input, so nothing is trusted: every field is checked
  * and anything unreadable is dropped rather than allowed to become an event
  * with a `NaN` start, which renders as an arc of the whole day.
@@ -428,7 +417,7 @@ export function readEvent(value: unknown): CalEvent | null {
     // copies of every event with no way left to tell that they were one. The
     // same fix, and the same hash, `ics.ts` already uses for a VEVENT that
     // arrives with no UID.
-    id: typeof id === "string" && id ? id : derivedId(value, start, end),
+    id: typeof id === "string" && id ? id : derivedEventId(value, start, end),
     title: typeof title === "string" ? title : "Untitled",
     calendarId: typeof calendarId === "string" ? calendarId : "",
     start,

@@ -938,6 +938,18 @@ export function fnv1a(source: string): string {
 }
 
 /**
+ * The id a stored event with none of its own gets: its own content, hashed.
+ * Enough fields to separate two records that are genuinely different, and a
+ * `seriesKey` because an override sits on the same day as the instance it
+ * replaces. Shared by `backup.readEvent` and the store's hydration, so a
+ * record read either way gets the same id.
+ */
+export function derivedEventId(value: Record<string, unknown>, start: number, end: number): string {
+  const text = (key: string) => (typeof value[key] === "string" ? (value[key] as string) : "");
+  return `${start}-${fnv1a([start, end, text("title"), text("location"), text("seriesKey")].join("|"))}`;
+}
+
+/**
  * A stable synthetic UID for a VEVENT that did not bring one.
  *
  * Over the properties that identify an occurrence in practice. A hash rather

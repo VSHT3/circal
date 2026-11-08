@@ -82,6 +82,8 @@ import type { PickedPlace } from "./places";
 import { dayNoteId, isDayNoteDay, readDayNotes, type DailyNote } from "./dayNotes";
 import { COUNTDOWN_TARGETS, readCountdownTo, type CountdownTo } from "./widgets";
 import { WEATHER_EXTRAS, readWeatherExtra, type WeatherExtra } from "./weather";
+import { derivedEventId } from "./ics";
+import { isRecord } from "./utils";
 
 const KEY = "circal.v1";
 
@@ -1149,8 +1151,21 @@ export function sane(settings: Settings): Settings {
  */
 function hydrateEvents(value: unknown): CalEvent[] {
   if (!Array.isArray(value)) return [];
-  return (value as CalEvent[]).map((event) => {
+  return (value as unknown[]).flatMap((raw): CalEvent[] => {
+    // A hand edit can leave anything in the list. `readEvent` drops a record
+    // with no object or no instants, so this does too, rather than throwing
+    // and starting the app empty over the one good blob there is.
+    if (!isRecord(raw) || !Number.isFinite(raw.start) || !Number.isFinite(raw.end)) return [];
+    const event = raw as unknown as CalEvent;
     const {
+      id,
+      title,
+      calendarId,
+      allDay,
+      location,
+      url,
+      notes,
+      color,
       interval,
       until,
       wkst,
@@ -1178,6 +1193,17 @@ function hydrateEvents(value: unknown): CalEvent[] {
       updatedAt,
     } = event;
     if (
+      // The base fields every build wrote, asked so a hand-edited `title: 5`
+      // is rebuilt here rather than reaching a `toLowerCase` in the palette.
+      typeof id === "string" &&
+      id !== "" &&
+      typeof title === "string" &&
+      typeof calendarId === "string" &&
+      typeof allDay === "boolean" &&
+      typeof location === "string" &&
+      typeof url === "string" &&
+      typeof notes === "string" &&
+      typeof color === "string" &&
       typeof interval === "number" &&
       typeof until === "number" &&
       typeof wkst === "number" &&
@@ -1228,48 +1254,61 @@ function hydrateEvents(value: unknown): CalEvent[] {
       // feed never merges, it is re-pulled whole.
       updatedAt === readStamp(updatedAt)
     ) {
-      return event;
+      return [event];
     }
-    return {
-      ...event,
-      ...readRecurrence(event),
-      seriesId: typeof seriesId === "string" ? seriesId : "",
-      seriesKey: typeof seriesKey === "string" ? seriesKey : "",
-      icon: typeof icon === "string" ? icon : "",
-      // Busy is what every event in a blob written before this field was
-      // already doing, so the absent value and the default say the same
-      // thing. It is in the shape question above as well as here: the fast
-      // path returns the event untouched, so a field left out of it is a
-      // field a stored blob never gains.
-      free: free === true,
-      // No travel is what every event in a blob written before this field was
-      // already doing, so the absent value and `0` say the same thing —
-      // `readTravel` reads `undefined` as `0` for exactly that reason, which
-      // is why there is no inline test here to disagree with the bounds.
-      travel: readTravel(travel),
-      // In the shape question above for the same reason `free` is: a field
-      // left out of the fast path is a field a stored blob never gains, so
-      // an event written before this one existed would keep arriving without
-      // it and reach `leadOf` as `undefined` — neither of the three states,
-      // and silently not the inheriting one.
-      remindLead: readRemindLead(remindLead),
-      // A blob written before the invite path existed carries no guests at
-      // all, which is what those events had: nobody asked them. In the shape
-      // question above for `free`'s reason — a field left out of the fast path
-      // is a field a stored blob never gains, and `attendees` reaching the
-      // editor as `undefined` is a crash rather than an empty list.
-      organizer: readPerson(organizer),
-      ...readGuests(attendees, attendeeCount),
-      // A blob written before this field existed carries every event
-      // floating, which is what those events already were — nothing zoned
-      // an event but `fromIcs`'s own DTSTART reader.
-      tzid: typeof tzid === "string" ? tzid : "",
-      // A blob written before stamping existed says `0` for every event, and
-      // that is the answer the merge needs: an unstamped record cannot be
-      // compared with a stamped one, so a document full of them is one the
-      // merge declines rather than one whose every event loses.
-      updatedAt: readStamp(updatedAt),
-    };
+    return [
+      {
+        ...event,
+        // `readEvent`'s defaults, field for field, so a record rebuilt here is
+        // the record a backup or the cloud copy makes of it; the id is derived
+        // from content by the same hash, never minted.
+        id: typeof id === "string" && id ? id : derivedEventId(raw, event.start, event.end),
+        title: typeof title === "string" ? title : "Untitled",
+        calendarId: typeof calendarId === "string" ? calendarId : "",
+        allDay: allDay === true,
+        location: typeof location === "string" ? location : "",
+        url: typeof url === "string" ? url : "",
+        notes: typeof notes === "string" ? notes : "",
+        color: typeof color === "string" ? color : "",
+        ...readRecurrence(event),
+        seriesId: typeof seriesId === "string" ? seriesId : "",
+        seriesKey: typeof seriesKey === "string" ? seriesKey : "",
+        icon: typeof icon === "string" ? icon : "",
+        // Busy is what every event in a blob written before this field was
+        // already doing, so the absent value and the default say the same
+        // thing. It is in the shape question above as well as here: the fast
+        // path returns the event untouched, so a field left out of it is a
+        // field a stored blob never gains.
+        free: free === true,
+        // No travel is what every event in a blob written before this field was
+        // already doing, so the absent value and `0` say the same thing —
+        // `readTravel` reads `undefined` as `0` for exactly that reason, which
+        // is why there is no inline test here to disagree with the bounds.
+        travel: readTravel(travel),
+        // In the shape question above for the same reason `free` is: a field
+        // left out of the fast path is a field a stored blob never gains, so
+        // an event written before this one existed would keep arriving without
+        // it and reach `leadOf` as `undefined` — neither of the three states,
+        // and silently not the inheriting one.
+        remindLead: readRemindLead(remindLead),
+        // A blob written before the invite path existed carries no guests at
+        // all, which is what those events had: nobody asked them. In the shape
+        // question above for `free`'s reason — a field left out of the fast path
+        // is a field a stored blob never gains, and `attendees` reaching the
+        // editor as `undefined` is a crash rather than an empty list.
+        organizer: readPerson(organizer),
+        ...readGuests(attendees, attendeeCount),
+        // A blob written before this field existed carries every event
+        // floating, which is what those events already were — nothing zoned
+        // an event but `fromIcs`'s own DTSTART reader.
+        tzid: typeof tzid === "string" ? tzid : "",
+        // A blob written before stamping existed says `0` for every event, and
+        // that is the answer the merge needs: an unstamped record cannot be
+        // compared with a stamped one, so a document full of them is one the
+        // merge declines rather than one whose every event loses.
+        updatedAt: readStamp(updatedAt),
+      },
+    ];
   });
 }
 
@@ -1284,18 +1323,33 @@ function hydrateEvents(value: unknown): CalEvent[] {
  * No `SCHEMA` bump — nothing stored changed *meaning*, a field arrived.
  */
 function hydrateCalendars(value: unknown): Calendar[] {
-  if (!Array.isArray(value) || value.length === 0) return DEFAULT_CALENDARS;
-  return (value as Calendar[]).map((calendar) =>
+  if (!Array.isArray(value)) return DEFAULT_CALENDARS;
+  // `readCalendar`'s refusal: no object or no id is no calendar, dropped
+  // rather than throwing the whole blob away.
+  const readable = (value as unknown[]).filter(
+    (raw): raw is Calendar => isRecord(raw) && typeof raw.id === "string" && raw.id !== "",
+  );
+  if (readable.length === 0) return DEFAULT_CALENDARS;
+  return readable.map((calendar) =>
     // The stamp is asked about validity rather than shape, `readStamp`'s own
     // reason: every merge decision about this record is an inequality on it.
     // The lead likewise: it is compared against the two named states, so a
     // stored `NaN` or a float would match none of them for ever.
+    typeof calendar.name === "string" &&
+    calendar.name !== "" &&
+    typeof calendar.color === "string" &&
+    calendar.color !== "" &&
+    typeof calendar.visible === "boolean" &&
     typeof calendar.icon === "string" &&
     calendar.remindLead === readRemindLead(calendar.remindLead) &&
     calendar.updatedAt === readStamp(calendar.updatedAt)
       ? calendar
       : {
           ...calendar,
+          // `readCalendar`'s defaults, so a backup reads this record back unchanged.
+          name: typeof calendar.name === "string" && calendar.name ? calendar.name : calendar.id,
+          color: typeof calendar.color === "string" && calendar.color ? calendar.color : "#8ecbff",
+          visible: calendar.visible !== false,
           icon: typeof calendar.icon === "string" ? calendar.icon : "",
           remindLead: readRemindLead(calendar.remindLead),
           updatedAt: readStamp(calendar.updatedAt),
@@ -1314,7 +1368,13 @@ function hydrateCalendars(value: unknown): Calendar[] {
  */
 function hydrateTasks(value: unknown): Task[] {
   if (!Array.isArray(value)) return [];
-  return (value as Task[]).map((task) => {
+  // `readTask`'s refusals: no id or no finite due date is no task. Minting an
+  // id or a deadline here made a record the cloud copy never had.
+  const readable = (value as unknown[]).filter(
+    (raw): raw is Task =>
+      isRecord(raw) && typeof raw.id === "string" && raw.id !== "" && Number.isFinite(raw.due),
+  );
+  return readable.map((task) => {
     const { id, title, notes, calendarId, icon, color, due, estimate, priority, plans } = task;
     if (
       typeof id === "string" &&
@@ -1338,7 +1398,7 @@ function hydrateTasks(value: unknown): Task[] {
     }
     return {
       ...task,
-      id: typeof id === "string" && id ? id : newId(),
+      id,
       title: typeof title === "string" ? title : "Untitled",
       notes: typeof notes === "string" ? notes : "",
       calendarId: typeof calendarId === "string" ? calendarId : "",
@@ -1346,7 +1406,7 @@ function hydrateTasks(value: unknown): Task[] {
       order: readTaskOrder(task.order),
       icon: typeof icon === "string" ? icon : "",
       color: typeof color === "string" ? color : "",
-      due: typeof due === "number" && Number.isFinite(due) ? due : Date.now(),
+      due,
       dueAllDay: task.dueAllDay === true,
       estimate: readEstimate(estimate),
       priority: readPriority(priority),

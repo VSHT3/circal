@@ -27,11 +27,6 @@ and scan with the other machine. Three fields must not travel, by the rule `shar
 `stampedZones` (what _this_ browser's answer stamped) and `defaultCalendar` (an id that does not
 exist over there).
 
-**Typical-weekday ghost.** Past instances of the viewed weekday drawn faint behind the real arcs,
-on the same lanes so it costs no radius. The one idea here that would tell you something the
-calendar does not already contain — what a Tuesday is usually like, rather than what this Tuesday
-holds.
-
 **Settings cleanup.** Thirty-eight fields across the panel's balanced columns. Worth a pass for
 grouping and for rows that have drifted from the section they sit in.
 
