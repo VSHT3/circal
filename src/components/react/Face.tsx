@@ -6,11 +6,7 @@
  * scaled to fit, so nothing here ever reads a pixel size.
  *
  * Every ring outside the arcs is opt-in and off by default: a bare <Face> is
- * the track and one day's arcs, which is the whole of the instrument at a
- * count where numerals would be a fringe. `Dial.tsx` switches all of them on.
- * The alternative to this split is a second copy of the arc-drawing code the
- * first time anything draws more than one day at a time, and this repo has no
- * duplicated conventions in it yet.
+ * one day's arcs. `Dial.tsx` switches the rings it wants on.
  *
  * The face knows nothing about how a day is *edited*. It reports a press on an
  * arc and a press on the ring; what those mean — a drag, a resize, a click
@@ -104,7 +100,7 @@ export interface FaceGhost {
 
 /** How translucent a range still under the pointer is. It has no colour to
  *  show yet, so it is the one thing on a face drawn in plain white. Beside
- *  `GhostArc` rather than in a caller: the dial's drag and the week strip's
+ *  `GhostArc` rather than in a caller: the dial's drag and the week's
  *  run draw the same about-to-exist range, and two spellings of this number
  *  is two opinions on what "still being drawn" looks like. */
 export const GHOST_ALPHA = 0.45;
@@ -113,7 +109,7 @@ export const GHOST_ALPHA = 0.45;
  *  "not booked" (it is the free event's own encoding), so the alpha only has
  *  to keep a hairline legible on the void without competing with the arcs —
  *  a filled arc at any alpha reads as an event, which is exactly the
- *  misreading being avoided. One constant for the dial and the strip,
+ *  misreading being avoided. One constant for the dial and the week,
  *  `GHOST_ALPHA`'s reason. */
 export const SLOT_ALPHA = 0.6;
 
@@ -138,25 +134,13 @@ export interface FaceProps {
 
   /** The soft disc behind the track. */
   glow?: boolean;
-  /** The unlit rim: one faint circle where the elapsed ramp and the band both
-   *  go. The dial does not need it — its ticks and numerals already say where
-   *  the rim is — but a face with none of those has nothing to place its arcs
-   *  against, and floating arcs are not a dial. Drawn at the ramp's own floor
-   *  brightness, so on today the ramp reads as this ring lighting up. */
-  track?: boolean;
   /** Half-hour marks on the rim. */
   ticks?: boolean;
   /** The hours: all twenty-four, the four the face is navigated by, or none.
    *  `quarters` fades the other eight rather than unmounting them, so a mode
    *  change recedes; `none` is the reduced face and mounts nothing. */
   numerals?: "all" | "quarters" | "none";
-  /** The AM/PM caption under a twelve-hour face's four major numerals.
-   *  Off where the face is too small to print 13.5 units as a word — four
-   *  pixels at week size, which is dirt under the numeral rather than a
-   *  caption. Without it a twelve-hour face reads as an analog clock, 12 at
-   *  the top and 6 at the bottom, which is a convention rather than an
-   *  ambiguity; the numerals are only there to place an arc to the nearest
-   *  quarter turn in the first place. */
+  /** The AM/PM caption under a twelve-hour face's four major numerals. */
   meridiem?: boolean;
   /** The ramp of light around the rim, up to the present. Drawn only where
    *  `band` has no half to draw — the two share the track, and a second ring
@@ -223,19 +207,9 @@ export interface FaceProps {
   /**
    * A press on a task's pip — the tick, straight through to the shell's own
    * toggle. The pip is the checkbox: it wins the hit test over the arc under
-   * it, so ticking never starts a drag and never opens the card. Only the
-   * dial passes it; the strip stays a picture.
+   * it, so ticking never starts a drag and never opens the card.
    */
   onTick?: (occ: Occurrence) => void;
-  /**
-   * A press on a received free slot — the booking tap. `index` is the slot's
-   * place in `slots`. Only the strip passes it: on the dial the slot's
-   * footprint sits inside the drag annulus, so a hit path here would steal
-   * the draw's start on exactly the minutes being offered — the dial answers
-   * the same tap in `onRingUp`'s zero-sweep branch instead, where a click
-   * and a drawn sweep are already told apart.
-   */
-  onSlot?: (index: number) => void;
   /** A press on the drag annulus. The annulus exists only when this does. */
   onRingDown?: (e: ReactPointerEvent<SVGCircleElement>) => void;
   onPointerMove?: (e: ReactPointerEvent<SVGSVGElement>) => void;
@@ -254,11 +228,6 @@ const GRIP_REACH = 18;
 /** Hit width of a grip. Narrower than the body's, because half of it is the
  *  cap's reach past the tip and that reach is inward too. */
 const GRIP_WIDTH = DIAL.ARC_WIDTH + 8;
-/** Width of a slot's hit stroke — twice an arc's margin, because the strip is
- *  the one face that takes this tap, at roughly a fifth of dial scale, and
- *  nothing else at the lane is tappable there: generosity costs only day-run
- *  starts on those pixels, where a hairline nobody can hit costs the verb. */
-const SLOT_HIT = DIAL.ARC_WIDTH + 36;
 /**
  * The ambient hand's minute step. Longer than a pointer's beat, because it is
  * covering a quarter of a degree rather than 27 units and a move that short
@@ -345,7 +314,6 @@ export default function Face({
   clock,
   theme,
   glow = false,
-  track = false,
   ticks = false,
   numerals = "none",
   meridiem = true,
@@ -361,7 +329,6 @@ export default function Face({
   dragging = null,
   ghost = null,
   slots = null,
-  onSlot,
   gesturing = false,
   intro = false,
   shimmer = null,
@@ -590,8 +557,7 @@ export default function Face({
        *
        * The day still has a readable form, which is what makes this a prune
        * rather than a deletion: `CenterPanel`'s agenda is HTML over the face,
-       * a real button per occurrence, and on the week strip each face sits
-       * inside a button that already carries its own `aria-label`.
+       * a real button per occurrence.
        */
       aria-hidden="true"
       onPointerMove={onPointerMove}
@@ -616,29 +582,6 @@ export default function Face({
             style={intro ? { animationDuration: "900ms" } : undefined}
           />
         </>
-      )}
-
-      {track && (
-        <circle
-          cx={DIAL.C}
-          cy={DIAL.C}
-          r={DIAL.TRACK}
-          fill="none"
-          // Translucent, not one of `grey`'s opaque shades, and that is the
-          // one place on this face where the difference matters the other way
-          // round. `TRACK_WIDTH` is three units — two fifths of a pixel on a
-          // face drawn seven to a row — so the rim only exists at all as the
-          // antialiased fraction of a pixel the browser rounds it into, and an
-          // opaque grey has no fraction to give. Nothing overlaps it, so there
-          // is no alpha here to compound.
-          //
-          // The value is chosen at strip size, where it lands at about the
-          // ramp's own floor once that rounding is done.
-          stroke={P.tick}
-          strokeOpacity={0.28}
-          strokeWidth={DIAL.TRACK_WIDTH}
-          pointerEvents="none"
-        />
       )}
 
       <AnimatePresence initial={false}>
@@ -772,7 +715,6 @@ export default function Face({
               end={slot.end}
               color={slot.color}
               opacity={slot.opacity}
-              onPress={onSlot && (() => onSlot(i))}
             />
           ),
       )}
@@ -1294,10 +1236,7 @@ function useEasedAngle(target: number): number {
  * to grab, and an event too short to have ends at all (a dot) only moves.
  *
  * `onGrab` and `onHover` are both optional. Given neither, an arc draws no hit
- * strokes at all — the face is a picture. Given `onHover` alone it draws one,
- * over the whole arc and with a pointer cursor: the week's faces are too small
- * to drag on and too small to label, so pointing is the only question they
- * take, and the answer is printed in real pixels underneath them.
+ * strokes at all — the face is a picture.
  */
 function EventArc({
   occ,
@@ -1845,9 +1784,8 @@ function GhostArc({
  * so the fill is withheld: an empty band at the lane says "open", not
  * "booked". Same footprint arithmetic as `GhostArc` above — `hollowPath`
  * keeps `capInset`'s promise, and its own closed-turn branch answers a slot
- * that covers the whole revolution. With `onPress` the outline is also a
- * target: "book over me" gains its verb, and the hit stroke is generous
- * because the strip draws this at a fifth of dial scale.
+ * that covers the whole revolution. The dial books one through its own
+ * annulus (`onRingUp`'s zero-sweep branch), so the outline takes no pointer.
  */
 function SlotArc({
   clock,
@@ -1855,58 +1793,26 @@ function SlotArc({
   end,
   color,
   opacity,
-  onPress,
 }: {
   clock: Clock;
   start: number;
   end: number;
   color: string;
   opacity: number;
-  /** The booking tap, where a caller offers one — see `FaceProps.onSlot`. */
-  onPress?: () => void;
 }) {
-  // Hover thickens the outline, the free arc's own answer (see `EventArc`):
-  // the outline's width lives in its path data, so weight is the channel
-  // that can transition. Local state, because a slot is not an occurrence
-  // and the face's `hovered` key vocabulary has no name for it.
-  const [hot, setHot] = useState(false);
-  const stroke = {
-    fill: "none",
-    stroke: color,
-    strokeOpacity: opacity,
-    strokeWidth: onPress && hot ? ARC_HAIRLINE * 2 : ARC_HAIRLINE,
-    pointerEvents: "none",
-    style: { transition: `stroke-width ${MOOD}` },
-  } as const;
   const whole = end - start >= MINUTES_PER_DAY;
   const inset = whole ? 0 : capInset(DIAL.LANE);
   const from = whole ? 0 : angleAt(start, clock) + inset;
   const to = whole ? 360 : Math.max(from, angleAt(end, clock) - inset);
-  const d = hollowPath(DIAL.LANE, from, to);
-  if (!onPress) return <path d={d} {...stroke} />;
   return (
-    <g>
-      <path d={d} {...stroke} />
-      <path
-        d={arcPath(DIAL.LANE, from, to)}
-        fill="none"
-        stroke="transparent"
-        strokeWidth={SLOT_HIT}
-        strokeLinecap="round"
-        pointerEvents="stroke"
-        className="cursor-pointer"
-        onPointerEnter={() => setHot(true)}
-        onPointerLeave={() => setHot(false)}
-        // The press must not fall through to the face beneath: on the strip
-        // that press begins a day run, and a tap that also selected the day
-        // would answer two questions with one gesture.
-        onPointerDown={(e) => e.stopPropagation()}
-        onClick={(e) => {
-          e.stopPropagation();
-          onPress();
-        }}
-      />
-    </g>
+    <path
+      d={hollowPath(DIAL.LANE, from, to)}
+      fill="none"
+      stroke={color}
+      strokeOpacity={opacity}
+      strokeWidth={ARC_HAIRLINE}
+      pointerEvents="none"
+    />
   );
 }
 

@@ -85,7 +85,7 @@ import {
   type SlotSpan,
 } from "@/lib/share";
 import { LIFE_META_H, lifeDot, lifeStage, type LifeRun } from "@/lib/life";
-import { weekFaceCentre, weekStage, weekZoomScale } from "@/lib/week";
+import { weekStage, weekZoomScale } from "@/lib/week";
 import { EASE, INTRO_MS, MODE_MS } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import {
@@ -447,8 +447,8 @@ function Shell() {
     // an editor over a face that cannot show what is being edited is a form.
     if (received?.ok) return { day: startOfDay(new Date(received.draft.start)), view: "day" };
     // Free time lands on the *week*: the payload is a stretch of days and the
-    // strip is the one face that reads all of them at a glance — where the
-    // event above needs the single day its editor is about.
+    // seven rings read all of them at a glance — where the event above needs
+    // the single day its editor is about.
     if (receivedSlots?.ok) {
       return { day: startOfDay(new Date(receivedSlots.slots[0].start)), view: "week" };
     }
@@ -520,7 +520,7 @@ function Shell() {
   /**
    * The task a sidebar row has picked up, by id, for the reason `preview`
    * and `lifeRun` live here: `Sidebar` starts the gesture, `Dial` or the
-   * week strip finishes it, and only the shell can see all three. Escape
+   * week finishes it, and only the shell can see all three. Escape
    * clears it first of everything — a drag is the one thing here you can
    * start by accident.
    */
@@ -750,24 +750,23 @@ function Shell() {
     : "center";
 
   /**
-   * Where the zoom meets the week: the same day's face, as a transform of the
-   * whole panel.
+   * Where the zoom meets the week: the dial shrinks onto its day's ring, its
+   * outermost lane landing on that ring, as a transform of the whole panel.
    *
    * The panel already carries a `transform-origin` — the life dot — and the
-   * dial has to land on its face whatever that origin happens to be, so the
+   * dial has to land on the rings whatever that origin happens to be, so the
    * translation is solved for rather than assumed. Under `scale(s)` about an
    * origin `o`, a point `c` lands at `o + (c - o) * s`; putting the panel's
-   * own centre on the face's centre `f` therefore needs `t = f - o - (c - o) * s`.
+   * own centre on the rings' centre `f` therefore needs `t = f - o - (c - o) * s`.
    * One panel, one origin, two zooms that both land exactly.
    */
   const face = useMemo<ZoomFrame>(() => {
     if (!weekBox) return { scale: 1, dx: 0, dy: 0 };
     const { layout, box } = weekBox;
-    const centre = weekFaceCentre(layout, weekOffset(day, settings.weekStart));
     // Border-box coordinates throughout: `transform-origin` resolves against
     // the padded box, and the panel's padding is what `PANEL_PAD` names.
-    const scale = weekZoomScale(layout, box.width, box.height);
-    const f = { x: PANEL_PAD + centre.x, y: PANEL_PAD + centre.y };
+    const scale = weekZoomScale(layout, weekOffset(day, settings.weekStart), box.width, box.height);
+    const f = { x: PANEL_PAD + layout.cx, y: PANEL_PAD + layout.cy };
     const o = originPoint
       ? { x: PANEL_PAD + originPoint.x, y: PANEL_PAD + LIFE_META_H + originPoint.y }
       : { x: stageWidth / 2, y: stageHeight / 2 };
@@ -1091,7 +1090,7 @@ function Shell() {
   const showReply = reply !== null && !shaded && !inAmbient;
   /**
    * The received free time's own line, only where its ghosts are drawn — the
-   * dial and the strip; the year ring and the life grid draw no slot, and a
+   * dial and the week; the year ring and the life grid draw no slot, and a
    * notice about arcs a view cannot show is an accusation of a bug. It takes
    * the top edge whole while it stands: two notices side by side is a status
    * bar, so the backup nudge waits its turn below.
@@ -1101,11 +1100,11 @@ function Shell() {
   /**
    * Whether the backup nudge is on screen. On every view, not the dial alone:
    * this is the one message in the app that must not be missable — it is the
-   * whole feature — and a person who lives on the week strip or the year ring
+   * whole feature — and a person who lives on the week or the year ring
    * would never meet it if it were day-only. It sits at the top edge, above
    * where any view puts its own readout (the dial's and the ring's are centred,
-   * the strip's is under its faces, the grid's meta strip is a caption row it
-   * clears), so it collides with none of them. Never while a modal, the
+   * the week's sits in the hole its rings leave, the grid's meta strip is a
+   * caption row it clears), so it collides with none of them. Never while a modal, the
    * palette, the editor, the drawer or ambient is up (`shaded`, `inAmbient`),
    * so it never arrives over something that owns the screen. Silent while
    * *either* link is live: a rolling copy is already being written on every
@@ -1136,7 +1135,7 @@ function Shell() {
 
   /**
    * The one plan write, whatever gesture asked: the Schedule verb, the drag's
-   * release on the dial, and a drop on a strip face all land here, so the
+   * release on the dial, and a drop on one of the week's rings all land here, so the
    * commit, the cue and the toast cannot drift apart. The toast is the
    * receipt — in drawer mode the column covers the face, so where the plan
    * landed is not otherwise on screen.
@@ -1164,11 +1163,11 @@ function Shell() {
   );
 
   /**
-   * A drop on a week-strip face: the next free quarter hour inside waking
-   * hours on that day (TASKS.md §7) — the strip names a day, never a minute,
-   * so the shell picks one the way auto-schedule will. Today's gaps are read
-   * from now on, and a day with no gap that fits falls back to the Schedule
-   * verb's own `defaultStart`.
+   * A drop on one of the week's rings: the next free quarter hour inside
+   * waking hours on that day (TASKS.md §7) — a ring names a day, never a
+   * minute, so the shell picks one the way auto-schedule will. Today's gaps
+   * are read from now on, and a day with no gap that fits falls back to the
+   * Schedule verb's own `defaultStart`.
    */
   const dropTaskOnDay = useCallback(
     (id: string, on: Date) => {
@@ -1860,12 +1859,12 @@ function Shell() {
       // Stepping replaces rather than pushes: a held arrow key must not fill
       // the history stack with days you scrolled past.
       //
-      // One screenful each time: a day on the dial, a week on its seven faces,
+      // One screenful each time: a day on the dial, a week on its seven rings,
       // a year in the two grid views. The unit is whatever the view draws, so
       // a step always moves the picture by exactly the picture — in the week a
-      // step of a day would shuffle the same seven faces along by one, which is
-      // a different week only in the sense that it is not the one you asked
-      // for.
+      // step of a day would shuffle the same seven days inwards by one ring,
+      // which is a different week only in the sense that it is not the one you
+      // asked for.
       go(
         {
           day:
@@ -1949,14 +1948,14 @@ function Shell() {
       // the tab on ⌘W and none of them deliver the keydown, so a page cannot
       // take it. ⌘E is the same class as ⌘D, ⌘Y, ⌘L and ⌘P — a menu
       // equivalent, which this app already overrides four times over — and the
-      // segment in the top bar prints the chip, so the mnemonic is not what
-      // anybody finds it by.
+      // top bar's Week segment names it in its tooltip, so the mnemonic is not
+      // what anybody finds it by.
       //
       // ⌘W is bound *as well*, and costs nothing to bind: a browser never
       // delivers it, so this line is dead on the web and correct in the macOS
       // shell (`mac/main.swift`), where no menu item claims the chord and the
-      // keydown reaches the page. The chip stays ⌘E, because that is the one
-      // spelling true on every platform.
+      // keydown reaches the page. The tooltip stays ⌘E, because that is the
+      // one spelling true on every platform.
       "mod+e": () => actions.setView("week"),
       "mod+w": () => actions.setView("week"),
       "mod+b": actions.toggleSidebar,
@@ -2593,7 +2592,7 @@ function Shell() {
                     pending={pendingDays}
                     slots={slots}
                     onBookSlot={bookSlot}
-                    // The strip's own span drag, handed to the same function the
+                    // The week's own span drag, handed to the same function the
                     // ring and the grid use: which face drew the run is not
                     // something the editor can tell, and must not be.
                     onCreateSpan={(from, days) => openDraft(0, days * MINUTES_PER_DAY, from)}

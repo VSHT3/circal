@@ -1,43 +1,32 @@
 /* ------------------------------------------------------------------ *
- * The week: seven dials, arranged for size.
+ * The week: seven days, one dial.
  *
- * Every face at the same rotation, so a ten o'clock meeting sits at the same
- * angle on all seven and a recurring thing is a shape that repeats across the
- * week. That is the one question the rest of the app cannot answer — the year
- * ring says how *busy* a day is and never *when* — and angle-is-time answers
- * it for nothing.
+ * Each day is a ring, nested at one rotation with the week's first day
+ * outermost, so a time is one angle for the whole week. "What is on at two
+ * every day" is a read along one spoke, and an hour free all week is a gap
+ * through every ring at once. Seven separate faces could only be compared
+ * by eye-jumping between circles; see `week.ts` for that history.
  *
- * The seven were a single row for one release and it did not work: a seventh
- * of a landscape window is a 210px face, where an arc is a few pixels of
- * colour with nothing to place it against and nothing that can be pointed at.
- * `weekLayout` now takes whichever arrangement makes the face biggest — two
- * rows in a landscape window, which is nearly twice the diameter — and the
- * face spends it on the dial's own scale: half-hour ticks and the four hours
- * it is navigated by, above `WEEK_SCALE_FACE`.
- *
- * Pointing at an arc names it, in the one readout under the grid. That is the
- * whole interaction budget and it is deliberate: seven faces of drag targets
- * is seven chances to edit the wrong day, so an arc here opens and never
- * moves, and everywhere else on a face is the day it belongs to.
+ * Pointing at an arc names it in the readout in the hole, the centre
+ * panel's place on the day's face. A click opens the arc's event, anywhere
+ * else on a ring names that day; a press dragged across rings is a run of
+ * whole days, the year ring's and life grid's gesture. Arcs never move
+ * here: seven days of drag targets is seven chances to edit the wrong one.
  * ------------------------------------------------------------------ */
 
+import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type PointerEvent as ReactPointerEvent,
-} from "react";
-import { motion, useReducedMotion } from "motion/react";
-import { clipToDay, colorOf, dayAgenda, dayLoad, spanLabel, type Occurrence } from "@/lib/events";
-import {
-  WEEK_CAPTION_H,
-  WEEK_DAYS,
-  WEEK_META_H,
-  WEEK_SCALE_FACE,
-  weekDays,
-  weekFaceCentre,
-} from "@/lib/week";
+  clipToDay,
+  colorOf,
+  dayAgenda,
+  dayLoad,
+  spanLabel,
+  statusOf,
+  type Calendar,
+  type Occurrence,
+} from "@/lib/events";
+import { weekDays, weekRingAt, weekRingRadius, type WeekLayout } from "@/lib/week";
+import { ARC_HAIRLINE, DIAL, angleAt, arcPath, hollowPath, polar } from "@/lib/dial";
 import {
   MONTHS,
   WEEKDAYS,
@@ -48,63 +37,68 @@ import {
   formatTimeShort,
   fromDayKey,
   isSameDay,
+  minutesOfDay,
+  type Clock,
 } from "@/lib/time";
-import { EASE, MOOD_MS } from "@/lib/motion";
-import { THEME_PALETTES } from "@/lib/theme";
+import { MOOD_MS } from "@/lib/motion";
+import { THEME_PALETTES, washHex, type ThemePalette } from "@/lib/theme";
 import { cue } from "@/lib/feedback";
 import { cn } from "@/lib/utils";
-import type { Clock } from "@/lib/time";
-import type { Calendar } from "@/lib/events";
 import type { WeekViewProps } from "@/components/react/types";
-import Face, { GHOST_ALPHA, SLOT_ALPHA, type FaceGhost } from "./Face";
+import { GHOST_ALPHA, SLOT_ALPHA } from "./Face";
 import { useHotkeys } from "./hooks";
 
-/**
- * How much a face grows under the pointer, as a fraction of its own size.
- *
- * The year ring's grammar at a different count: pointing at a day makes it the
- * subject. Small, because the faces sit on a fixed pitch and cannot push each
- * other aside the way 365 marks can — the growth has to happen inside the cell
- * or the whole grid lurches, so it is scaled about the face's own centre and
- * the gutter absorbs it.
- */
-const GROW = 0.05;
+/** How far a past arc's colour is washed toward the void: the dial's 0.42
+ *  alpha, made opaque so the ring's hairline does not show through it. On the
+ *  week it spans whole days, so where you are in the week is where colour
+ *  comes up. */
+const PAST_LEVEL = 0.42;
+/** Share of a band the lanes may fill; the rest is black between days, so two
+ *  neighbouring rings never weld into one thick one. */
+const LANE_FILL = 0.78;
+/** Widest an arc gets as a share of the band, however few lanes it has. */
+const MAX_STROKE = 0.55;
+/** Extra reach of an arc's hit stroke, in pixels, past its painted width. */
+const HIT_PAD = 6;
+/** All-day marks printed in a day's chip before the rest become a count. */
+const ALL_DAY_SHOWN = 3;
 
-/** One day of the grid, and everything about it the readout needs. */
+const MOOD = `${MOOD_MS}ms ease`;
+
+/** One day of the week, and everything about it the readout needs. */
 interface WeekDay {
   date: Date;
   today: boolean;
-  occurrences: Occurrence[];
-  /** The ones with no span on a revolution, which is why they need their own
-   *  mark: `dayAgenda` hands them over with everything else and `Face` draws
-   *  nothing at all for them. */
+  /** The whole agenda, for finding what the pointer named. */
+  all: Occurrence[];
+  /** Timed occurrences, drawn as arcs; all-day ones live in the chip. */
+  timed: Occurrence[];
   allDay: Occurrence[];
+  /** Lanes the day packed into, so its band can share itself among them. */
+  lanes: number;
   booked: number;
-  /** What the waking window has left, `dayLoad`'s other half — the balancing
-   *  figure the readout exists to print, in the centre panel's own voice so
-   *  "free" keeps one meaning across faces. */
+  /** What the waking window has left, the centre panel's "free". */
   free: number;
-  /** Timed events plus all-day ones: what the readout counts. */
   count: number;
-  /** Free time received from a link, clipped to this face — the dial's own
-   *  overlay at strip size, so the whole shared week is read at once. `at` is
-   *  the slot's place in the payload, so a tap can hand back the *original*
-   *  span rather than the day's clipped minutes. */
-  slots: (FaceGhost & { at: number })[] | null;
+  /** Free time received from a link, clipped to this day. `at` is the slot's
+   *  place in the payload, so a tap books the original span. */
+  slots: { start: number; end: number; at: number }[];
 }
 
-/** What the pointer is on: a face, and possibly one arc of it. */
+/** What the pointer is on: a day, and possibly one occurrence of it. */
 interface Subject {
   index: number;
   key: string | null;
 }
 
-/** The mark of the event about to exist on a face: the all-day dot it will
- *  become, plus its place in the run where the run is longer than a day. */
-interface GhostMark {
-  color: string;
-  opacity: number;
-  label: string | null;
+/** Radius and stroke of one lane inside a day's band. */
+function laneAt(ring: number, band: number, lanes: number, lane: number) {
+  const usable = band * LANE_FILL;
+  const pitch = usable / Math.max(1, lanes);
+  return {
+    r: ring + usable / 2 - pitch * (lane + 0.5),
+    width: Math.min(pitch * 0.8, band * MAX_STROKE),
+  };
 }
 
 export default function WeekView({
@@ -124,588 +118,667 @@ export default function WeekView({
   dragging,
   onDropTask,
 }: WeekViewProps) {
-  const reducedMotion = useReducedMotion();
+  const { clock, theme } = settings;
   const [active, setActive] = useState<Subject | null>(null);
+  /** A press, a drag, a release across rings. `key` is the arc the press
+   *  began on, so a click that never left it opens that event. */
+  const [run, setRun] = useState<{ from: number; to: number; key: string | null } | null>(null);
+  const fieldRef = useRef<HTMLDivElement>(null);
 
-  /**
-   * Both keyed by day rather than by instant, and that is what keeps the grid
-   * off the shell's minute tick: seven agendas do not change between 10:17 and
-   * 10:18, and rebuilding them sixty times an hour would repack every lane on
-   * all seven faces for a hand that moved a quarter of a degree. The same
-   * trick `LifeView` plays with `todayKey`.
-   */
+  // Keyed by day rather than instant, so the minute tick does not repack
+  // seven agendas for a hand that moved a quarter of a degree.
   const fromKey = stage ? dayKey(stage.from) : "";
   const todayKey = dayKey(now);
 
-  /**
-   * Seven days' agendas. The same `dayAgenda` the dial reads, seven times over
-   * — a week that packed its lanes differently from the day you open out of it
-   * would repack every arc on the way in.
-   */
+  // Escape abandons a run in flight, as on the dial and the life grid.
+  useHotkeys({ escape: () => setRun(null) }, run !== null);
+
+  /** The same `dayAgenda` the dial reads, seven times over, so the lanes a
+   *  day packs into are the dial's lanes and the zoom never repacks. */
   const week = useMemo<WeekDay[]>(() => {
     if (!fromKey) return [];
     const waking = { from: settings.wakingFrom, to: settings.wakingTo };
-    const slotInk = THEME_PALETTES[settings.theme].ghost;
     return weekDays(fromDayKey(fromKey)).map((date) => {
       const { all } = dayAgenda(events, calendars, date, tasks);
       const load = dayLoad(all, waking);
-      const arcs = (slots ?? []).flatMap((span, at) => {
-        const arc = clipToDay(span, date);
-        return arc && arc.end > arc.start
-          ? [{ ...arc, color: slotInk, opacity: SLOT_ALPHA, at }]
-          : [];
-      });
+      const timed = all.filter((occ) => !occ.event.allDay);
       return {
         date,
         today: dayKey(date) === todayKey,
-        occurrences: all,
+        all,
+        timed,
         allDay: all.filter((occ) => occ.event.allDay),
+        lanes: timed.reduce((most, occ) => Math.max(most, occ.lane + 1), 1),
         booked: load?.booked ?? 0,
         free: load?.free ?? waking.to - waking.from,
         count: all.length,
-        slots: arcs.length > 0 ? arcs : null,
+        slots: (slots ?? []).flatMap((span, at) => {
+          const arc = clipToDay(span, date);
+          return arc && arc.end > arc.start ? [{ ...arc, at }] : [];
+        }),
       };
     });
-  }, [
-    events,
-    calendars,
-    tasks,
-    slots,
-    fromKey,
-    todayKey,
-    settings.wakingFrom,
-    settings.wakingTo,
-    settings.theme,
-  ]);
-
-  /**
-   * Once the grid scrolls, the day you arrived on has to be the day you can
-   * see. ⌘E out of a Thursday and landing above it is the view answering a
-   * question nobody asked.
-   *
-   * Not smooth: this fires on arrival and on a jump, and a grid that slides in
-   * from Monday every time it opens is an animation the view did not earn.
-   * Scrolling is an external system, which is what this effect is for.
-   */
-  const selectedFace = useRef<HTMLButtonElement>(null);
-  const selectedKey = dayKey(selected);
-  useEffect(() => {
-    selectedFace.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [selectedKey, fromKey]);
-
-  /**
-   * A press, a drag, a release across the faces — the ring's and the life
-   * grid's own grammar, at the one scale that was missing it. A press that
-   * never left its face is still a click; anything wider is a run of whole
-   * days, handed to `onCreateSpan` exactly as the other two faces hand it
-   * over — the editor cannot tell which face drew the draft, and must not
-   * be able to.
-   *
-   * `run.from` is the anchor and never moves once the press starts, so
-   * nothing else needs to remember it. Held in state rather than a ref: the
-   * faces it covers have to re-render to grow, mark themselves and draw the
-   * ghost below, unlike the life grid's run, which paints on a canvas
-   * nothing here has.
-   *
-   * Above the early return with every other hook, because that is where
-   * hooks live: the strip renders nothing until the shell has measured it.
-   */
-  const [run, setRun] = useState<{ from: number; to: number } | null>(null);
-  const fieldRef = useRef<HTMLDivElement>(null);
-
-  // Escape abandons a run in flight, exactly as it does on the dial and the
-  // life grid: a drag is the one thing on this strip you can start by
-  // accident, and before this the only way out of a press was to let go,
-  // which committed it. The pointer stays captured on purpose — the two
-  // handlers below bail on a missing run, so the release that follows does
-  // nothing, no cue because nothing happened.
-  useHotkeys({ escape: () => setRun(null) }, run !== null);
+  }, [events, calendars, tasks, slots, fromKey, todayKey, settings.wakingFrom, settings.wakingTo]);
 
   if (!stage || week.length === 0) return null;
   const { layout } = stage;
+  const P = THEME_PALETTES[theme];
 
   const subject = active ? week[active.index] : null;
   const peeked =
-    active?.key != null
-      ? (week[active.index].occurrences.find((o) => o.key === active.key) ?? null)
-      : null;
-  const selectedIndex = week.findIndex((d) => isSameDay(d.date, selected));
-  /** Where a face is big enough to carry the dial's scale. See the constant. */
-  const detailed = layout.size >= WEEK_SCALE_FACE;
+    active?.key != null ? (week[active.index].all.find((o) => o.key === active.key) ?? null) : null;
+  const runRange = run ? ([Math.min(run.from, run.to), Math.max(run.from, run.to)] as const) : null;
 
-  /** Crossing into a face is the same event as crossing a day on the year
-   *  ring, so it makes the same sound. On enter only — a move inside one face
-   *  is not a crossing, and a cue per pointer event is noise. */
+  /** Crossing onto a ring is crossing a day, so it makes the year ring's
+   *  sound. On entry only: a move along one ring is not a crossing. */
   const enter = (index: number) => {
     if (index === active?.index) return;
-    setActive({ index, key: null });
+    // Functional: an arc's enter can land in the same tick, before this
+    // closure's `active` has caught up, and must not be overwritten.
+    setActive((prev) => (prev?.index === index ? prev : { index, key: null }));
     cue("slide", { sound: settings.tickSound, haptics: settings.tickHaptics });
   };
+  /** Point at one occurrence of a day, or let go of it. Functional, because
+   *  leaving one arc for the next ring's fires the leave after the enter. */
+  const peek = (index: number, key: string | null) =>
+    setActive((prev) => (key === null && prev?.index !== index ? prev : { index, key }));
+  /** Whether this occurrence is the one being pointed at; never during a run. */
+  const hovered = (index: number, key: string) =>
+    !run && active?.index === index && active.key === key;
 
-  /**
-   * Which of the seven faces a point in the panel's own content box is
-   * nearest to — resolved from `weekLayout`'s own centres, never the DOM.
-   * `week.ts` belongs to another slice this round, so this stays local
-   * rather than becoming a fifth export there for the one caller that wants
-   * it: seven comparisons against numbers this view already has.
-   */
-  const faceAt = (x: number, y: number): number => {
-    let best = 0;
-    let bestDist = Infinity;
-    for (let i = 0; i < WEEK_DAYS; i++) {
-      const c = weekFaceCentre(layout, i);
-      const dist = Math.hypot(x - c.x, y - c.y);
-      if (dist < bestDist) {
-        bestDist = dist;
-        best = i;
-      }
-    }
-    return best;
-  };
-
-  const beginRun = (e: ReactPointerEvent<HTMLButtonElement>, index: number) => {
-    if (e.button !== 0) return;
-    // The keyboard never reaches this: a synthetic pointerdown has no button
-    // press behind it, and `PointerEvent.button` on one is `-1`, not `0`.
-    e.currentTarget.setPointerCapture(e.pointerId);
-    setRun({ from: index, to: index });
-  };
-  const extendRun = (e: ReactPointerEvent<HTMLButtonElement>) => {
-    if (!run) return;
+  const local = (e: ReactPointerEvent) => {
     const rect = fieldRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const at = faceAt(e.clientX - rect.left, e.clientY - rect.top);
-    // Bail on an identical run: a pointer crossing one face fires a dozen
-    // moves and each one that changes state re-renders all seven.
-    if (at === run.to) return;
-    setRun({ from: run.from, to: at });
+    return rect ? { x: e.clientX - rect.left, y: e.clientY - rect.top } : null;
   };
-  const endRun = () => {
-    if (!run) return;
-    setRun(null);
-    const lo = Math.min(run.from, run.to);
-    const hi = Math.max(run.from, run.to);
-    if (lo === hi) {
-      onSelectDay(week[lo].date);
+
+  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    const at = local(e);
+    const ring = at && weekRingAt(layout, at.x, at.y);
+    if (ring == null) return;
+    const key = (e.target as Element).closest("[data-key]")?.getAttribute("data-key") ?? null;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setRun({ from: ring, to: ring, key });
+  };
+  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const at = local(e);
+    if (!at) return;
+    if (run) {
+      const ring = weekRingAt(layout, at.x, at.y, true)!;
+      if (ring !== run.to) setRun({ ...run, to: ring });
       return;
     }
-    onCreateSpan(week[lo].date, hi - lo + 1);
-  };
-  /** The run's two ends as slots, or `null` — precomputed once rather than
-   *  per face below. */
-  const runRange = run ? ([Math.min(run.from, run.to), Math.max(run.from, run.to)] as const) : null;
-  /** The run, in the readout's own terms — both ends as dates and the day
-   *  count, mirroring the year ring's own span readout. */
-  const runSpan = runRange
-    ? {
-        from: week[runRange[0]].date,
-        to: week[runRange[1]].date,
-        days: runRange[1] - runRange[0] + 1,
-      }
-    : null;
-  /**
-   * What a covered face carries: the mark an all-day event will get, in the
-   * middle the now-hand leaves empty — a run of whole days *is* that many
-   * all-day days, so the preview is the mark itself rather than a drawing
-   * the release throws away. Grey while the run is live (there is no colour
-   * to show yet, the dial's own rule for a range still under the pointer),
-   * the draft's colour once the editor has one — `pending`, the year ring's
-   * and the life grid's own handover, so the range survives the modal
-   * arriving. `Day i/n` is `spanLabel`'s voice; a single day says nothing a
-   * dot does not.
-   */
-  const ghostAt = (d: WeekDay, i: number): GhostMark | null => {
-    if (runRange) {
-      if (i < runRange[0] || i > runRange[1]) return null;
-      const days = runRange[1] - runRange[0] + 1;
-      return {
-        color: THEME_PALETTES[settings.theme].ghost,
-        opacity: GHOST_ALPHA,
-        label: days > 1 ? `Day ${i - runRange[0] + 1}/${days}` : null,
-      };
+    const ring = weekRingAt(layout, at.x, at.y);
+    if (ring == null) {
+      if (active && !(e.target as Element).closest("[data-key]")) setActive(null);
+      return;
     }
-    if (!pending || d.date < pending.from || d.date > pending.to) return null;
-    const days = daysBetween(pending.from, pending.to) + 1;
-    return {
-      color: pending.color,
-      opacity: 1,
-      label: days > 1 ? `Day ${daysBetween(pending.from, d.date) + 1}/${days}` : null,
-    };
+    enter(ring);
+  };
+  const onPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    // A dragged task released here names the ring's day, nothing narrower;
+    // the shell hears the same release next and puts the row down.
+    if (dragging) {
+      const at = local(e);
+      const ring = at && weekRingAt(layout, at.x, at.y);
+      if (ring != null) onDropTask(week[ring].date);
+      return;
+    }
+    if (!run || !runRange) return;
+    setRun(null);
+    const [lo, hi] = runRange;
+    if (lo !== hi) {
+      onCreateSpan(week[lo].date, hi - lo + 1);
+      return;
+    }
+    const occ = run.key ? week[lo].all.find((o) => o.key === run.key) : null;
+    if (occ) onOpenEvent(occ);
+    else onSelectDay(week[lo].date);
   };
 
-  return (
-    <div className="relative h-full w-full">
-      <div
-        className={cn("absolute inset-0", layout.scrolls && "no-scrollbar overflow-y-auto")}
-        onPointerLeave={() => setActive(null)}
-      >
-        <div
-          ref={fieldRef}
-          className="relative"
-          style={{ height: layout.scrolls ? layout.groupHeight : "100%" }}
-        >
-          {week.map((d, i) => {
-            const centre = weekFaceCentre(layout, i);
-            const on = runRange ? i >= runRange[0] && i <= runRange[1] : active?.index === i;
-            /**
-             * What the pointer found inside this face — an arc, an all-day
-             * mark, or nothing at all now it has left one.
-             *
-             * The functional update is not decoration: a pointer crossing
-             * straight from one face's arc onto the next face fires that arc's
-             * leave *after* the new face's enter, and a plain `setActive`
-             * would hand the subject back to the face it had left.
-             */
-            const peek = (key: string | null) =>
-              setActive((prev) => (key === null && prev?.index !== i ? prev : { index: i, key }));
-            return (
-              <button
-                key={d.date.getTime()}
-                ref={i === selectedIndex ? selectedFace : undefined}
-                type="button"
-                className="absolute rounded-[14px] outline-none focus-visible:ring-1 focus-visible:ring-(--ring-40)"
-                style={{
-                  left: centre.x - layout.size / 2,
-                  top: centre.y - layout.size / 2 - WEEK_CAPTION_H,
-                  width: layout.size,
-                  height: WEEK_CAPTION_H + layout.size,
-                }}
-                aria-label={`${WEEKDAYS[d.date.getDay()]}, ${MONTHS[d.date.getMonth()]} ${d.date.getDate()}, ${
-                  d.count === 1 ? "1 event" : `${d.count} events`
-                }`}
-                onPointerEnter={() => enter(i)}
-                onPointerDown={(e) => beginRun(e, i)}
-                onPointerMove={extendRun}
-                onPointerUp={() => {
-                  // A dragged task released here names this day, nothing
-                  // narrower — the strip stays read-only about minutes. The
-                  // shell hears the same release next and puts the row down.
-                  if (dragging) {
-                    onDropTask(d.date);
-                    return;
-                  }
-                  endRun();
-                }}
-                onPointerCancel={() => setRun(null)}
-                onFocus={() => enter(i)}
-                onBlur={() => setActive(null)}
-                // One control, whose meaning is whatever it is pointing at:
-                // an arc opens, the rest of the face is the day. A second
-                // button over the arcs is what the markup would otherwise
-                // need, and a control inside a control is not a thing HTML
-                // has. The keyboard never lands on an arc, so Enter is always
-                // the day — which is the answer this face's tab stop is for.
-                onClick={(e) => {
-                  // Only the keyboard's click: a pointer press is the gesture
-                  // above, and a mouse-originated click's `detail` is never 0.
-                  if (e.detail !== 0) return;
-                  if (peeked && on) onOpenEvent(peeked);
-                  else onSelectDay(d.date);
-                }}
-              >
-                <FaceCaption
-                  day={d.date}
-                  today={d.today}
-                  selected={i === selectedIndex}
-                  active={on}
-                />
-                <motion.div
-                  className="relative"
-                  style={{ height: layout.size }}
-                  animate={{ scale: on && !reducedMotion ? 1 + GROW : 1 }}
-                  transition={{ duration: reducedMotion ? 0 : MOOD_MS / 1000, ease: EASE }}
-                >
-                  <Face
-                    day={d.date}
-                    now={now}
-                    occurrences={d.occurrences}
-                    calendars={calendars}
-                    clock={settings.clock}
-                    theme={settings.theme}
-                    slots={d.slots}
-                    // The booking tap: `at` points back into the payload, so
-                    // the draft covers the slot's own instants rather than
-                    // this face's clipped minutes.
-                    onSlot={(i) => {
-                      const arc = d.slots?.[i];
-                      if (arc && slots) onBookSlot(slots[arc.at]);
-                    }}
-                    track
-                    ticks={detailed}
-                    numerals={detailed ? "quarters" : "none"}
-                    // No AM/PM under them: 13.5 units is four pixels here.
-                    meridiem={false}
-                    // Today alone. On a past day the ramp is a full bright
-                    // ring, which answers "all of it" — a question nobody
-                    // asked — at the cost of shouting down the arcs beside it.
-                    elapsed={d.today}
-                    hand={d.today}
-                    inheritMarks={settings.inheritMarks}
-                    joinAdjacent={settings.joinAdjacent}
-                    hovered={!run && active && on ? active.key : null}
-                    // Hover only: this is what puts a hit stroke on the arc,
-                    // and there is deliberately no `onGrab` behind it.
-                    onHover={peek}
-                  />
-                  {/* An all-day event draws no arc — it has no span on a
-                      revolution — so on the dial it lives in the interior and
-                      here it would live nowhere at all. The face's middle is
-                      empty and the now-hand stops well short of it, so that is
-                      where it goes: the same dot the mini-month uses, with the
-                      name beside it wherever the face is big enough to print
-                      one. */}
-                  <AllDayMarks
-                    occurrences={d.allDay}
-                    calendars={calendars}
-                    size={layout.size}
-                    named={detailed}
-                    peeked={!run && active && on ? active.key : null}
-                    onPeek={peek}
-                    ghost={ghostAt(d, i)}
-                  />
-                </motion.div>
-              </button>
-            );
-          })}
+  /** The band a day is highlighted with: the run being drawn, the open
+   *  editor's draft, or the pointer's day. */
+  const wash = (d: WeekDay, i: number): { color: string; opacity: number } | null => {
+    if (runRange) {
+      return i >= runRange[0] && i <= runRange[1]
+        ? { color: P.ghost, opacity: GHOST_ALPHA * 0.2 }
+        : null;
+    }
+    if (pending && d.date >= pending.from && d.date <= pending.to) {
+      return { color: pending.color, opacity: 0.22 };
+    }
+    return active?.index === i ? { color: P.tick, opacity: 0.045 } : null;
+  };
 
-          <div
-            className="absolute inset-x-0"
-            style={{ top: layout.groupTop + layout.groupHeight - WEEK_META_H }}
-          >
-            <Readout
-              week={week}
-              from={stage.from}
-              subject={subject}
-              peeked={peeked}
-              run={runSpan}
-              calendars={calendars}
-              clock={settings.clock}
-            />
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/**
- * The weekday and the date over each face, and the whole of which day is
- * which.
- *
- * Three letters and a numeral: the grid is read across, so the label has to be
- * identifiable at a glance rather than legible as prose, and a full weekday at
- * this pitch collides with its neighbour.
- *
- * The selected day is a filled pill round the caption — the mini-month's own
- * mark, and deliberately the same one, since the two surfaces answer the same
- * question. It was a ring outside the face for one release, on the argument
- * that which day you came from is not a fact about the day: true, and it drew
- * a second circle round a dial that already has a rim, a track and a row of
- * numerals, which read as the face having been printed twice. Nothing about
- * the selection belongs on the instrument.
- *
- * Today is named in white, which is what the ramp and the hand on its face are
- * already saying.
- */
-function FaceCaption({
-  day,
-  today,
-  selected,
-  active,
-}: {
-  day: Date;
-  today: boolean;
-  selected: boolean;
-  active: boolean;
-}) {
-  return (
-    <div className="flex items-center justify-center" style={{ height: WEEK_CAPTION_H }}>
-      <span
-        className={cn(
-          "flex items-baseline gap-1.5 rounded-full px-2 py-[2px] transition-colors",
-          selected && "bg-ink",
-        )}
-      >
-        <span
-          className={cn(
-            "label text-[10.5px] transition-colors",
-            selected ? "text-void" : today ? "text-ink" : active ? "text-ink-2" : "text-ink-3",
-          )}
-        >
-          {WEEKDAYS[day.getDay()].slice(0, 3)}
-        </span>
-        <span
-          className={cn(
-            "text-[12px] tabular-nums transition-colors",
-            selected ? "text-void" : today ? "text-ink" : active ? "text-ink-2" : "text-ink-3",
-          )}
-        >
-          {day.getDate()}
-        </span>
-      </span>
-    </div>
-  );
-}
-
-/**
- * The day's all-day events, in the middle of the face.
- *
- * They have no span on a revolution — that is what all-day *means* here — so
- * `Face` draws nothing for them, and on the dial they live in the interior
- * instead. This face has no interior, but it does have an empty middle: the
- * now-hand stops at `HAND_INNER`, so the central two fifths of the disc are
- * free on every face including today's.
- *
- * A dot and the name, where the face can hold the name; bare dots below that,
- * because 10.5px of title in a 65px disc is not a title. Two of them, then a
- * count — a face carrying five all-day events is a fact about that day, and
- * printing all five is a list where the grid wanted a mark.
- */
-function AllDayMarks({
-  occurrences,
-  calendars,
-  size,
-  named,
-  peeked,
-  onPeek,
-  ghost,
-}: {
-  occurrences: Occurrence[];
-  calendars: Calendar[];
-  /** The face's diameter: what decides how much room the middle has. */
-  size: number;
-  named: boolean;
-  peeked: string | null;
-  onPeek: (key: string | null) => void;
-  /** The event about to exist here — the run being drawn, or the open
-   *  editor's draft — as the mark it is about to become. */
-  ghost: GhostMark | null;
-}) {
-  if (occurrences.length === 0 && !ghost) return null;
-  const shown = occurrences.slice(0, named ? 2 : 4);
-  const rest = occurrences.length - shown.length;
+  const todayIndex = week.findIndex((d) => d.today);
+  const nowAngle = angleAt(minutesOfDay(now), clock);
+  const seam = angleAt(0, clock);
+  const half = layout.size / 2;
 
   return (
-    <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-      <div
-        className={cn("flex", named ? "flex-col items-center gap-[3px]" : "items-center gap-[5px]")}
-        // Inside the disc the now-hand leaves empty: `HAND_INNER` is 205 of
-        // the viewBox's 500-unit radius, so two fifths of the diameter is the
-        // widest a row here can be without running under the hand's pip.
-        style={{ maxWidth: size * 0.4 }}
+    <div
+      ref={fieldRef}
+      className="relative h-full w-full touch-none select-none"
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={() => setRun(null)}
+      onPointerLeave={() => !run && setActive(null)}
+    >
+      <svg
+        aria-hidden="true"
+        className="absolute overflow-visible"
+        style={{ left: layout.cx - half, top: layout.cy - half }}
+        width={layout.size}
+        height={layout.size}
+        // Pixel units centred on the dial's own `C`, so `polar`, `arcPath`
+        // and `hollowPath` draw here at screen scale without a second copy.
+        viewBox={`${DIAL.C - half} ${DIAL.C - half} ${layout.size} ${layout.size}`}
       >
-        {shown.map((occ) => {
-          const color = colorOf(occ.event, calendars);
+        <Scale layout={layout} clock={clock} P={P} />
+
+        {/* The rings themselves, as one hit area: everywhere on a band is
+            its day, so the pointer reads as a control the whole way round. */}
+        <circle
+          cx={DIAL.C}
+          cy={DIAL.C}
+          r={(layout.outer + layout.inner) / 2}
+          fill="none"
+          stroke="transparent"
+          strokeWidth={layout.outer - layout.inner}
+          pointerEvents="stroke"
+          className="cursor-pointer"
+        />
+
+        {week.map((d, i) => {
+          const ring = weekRingRadius(layout, i);
+          const tint = wash(d, i);
           return (
-            <span
-              key={occ.key}
-              className="pointer-events-auto flex max-w-full cursor-pointer items-center gap-[5px]"
-              onPointerEnter={() => onPeek(occ.key)}
-              onPointerLeave={() => onPeek(null)}
-            >
-              <span
-                className="size-[5px] shrink-0 rounded-full transition-opacity"
-                style={{ backgroundColor: color, opacity: peeked === occ.key ? 1 : 0.85 }}
-              />
-              {named && (
-                <span
-                  className={cn(
-                    "truncate text-[10.5px] leading-none transition-colors",
-                    peeked === occ.key ? "text-ink" : "text-ink-2",
-                  )}
-                >
-                  {occ.event.title || "Untitled"}
-                </span>
+            <g key={d.date.getTime()}>
+              {tint && (
+                <circle
+                  cx={DIAL.C}
+                  cy={DIAL.C}
+                  r={ring}
+                  fill="none"
+                  stroke={tint.color}
+                  strokeOpacity={tint.opacity}
+                  strokeWidth={layout.band - 1}
+                  pointerEvents="none"
+                />
               )}
-            </span>
+              <circle
+                cx={DIAL.C}
+                cy={DIAL.C}
+                r={ring}
+                fill="none"
+                stroke={P.tick}
+                strokeOpacity={0.13}
+                pointerEvents="none"
+              />
+              {/* Today's elapsed share, the dial's ramp as a hairline. */}
+              {d.today && (
+                <path
+                  d={arcPath(ring, seam, nowAngle)}
+                  fill="none"
+                  stroke={P.tick}
+                  strokeOpacity={0.35}
+                  strokeWidth={1.5}
+                  pointerEvents="none"
+                />
+              )}
+              {d.slots.map((slot, s) => (
+                <SlotArc
+                  key={`${slot.at}:${s}`}
+                  r={laneAt(ring, layout.band, 1, 0).r}
+                  width={laneAt(ring, layout.band, 1, 0).width}
+                  from={angleAt(slot.start, clock)}
+                  to={angleAt(slot.end, clock)}
+                  color={P.ghost}
+                  onPress={() => slots && onBookSlot(slots[slot.at])}
+                />
+              ))}
+              {d.timed.map((occ) => (
+                <Arc
+                  key={occ.key}
+                  occ={occ}
+                  geometry={laneAt(ring, layout.band, d.lanes, occ.lane)}
+                  clock={clock}
+                  color={
+                    statusOf(occ, now) === "past" && !hovered(i, occ.key)
+                      ? washHex(theme, colorOf(occ.event, calendars), PAST_LEVEL)
+                      : colorOf(occ.event, calendars)
+                  }
+                  hovered={hovered(i, occ.key)}
+                  onPeek={(key) => peek(i, key)}
+                />
+              ))}
+            </g>
           );
         })}
-        {rest > 0 && <span className="label shrink-0 text-[9px] text-ink-3">+{rest}</span>}
-        {ghost && (
-          <span
-            className="flex max-w-full items-center gap-[5px]"
-            style={{ opacity: ghost.opacity }}
-          >
-            <span
-              className="size-[5px] shrink-0 rounded-full"
-              style={{ backgroundColor: ghost.color }}
+
+        {/* Now, as one spoke through the whole week, the today ring's pip
+            on it: every other day is read against the same instant. */}
+        {todayIndex >= 0 && (
+          <g pointerEvents="none">
+            <line
+              {...endpoints(layout.inner - 4, layout.outer + 4, nowAngle)}
+              stroke={P.tick}
+              strokeOpacity={run ? 0.12 : 0.32}
+              strokeWidth={1}
             />
-            {named && ghost.label && (
-              <span className="truncate text-[10.5px] leading-none text-ink-2">{ghost.label}</span>
-            )}
-          </span>
+            <circle
+              {...centre(polar(weekRingRadius(layout, todayIndex), nowAngle))}
+              r={3}
+              fill={P.accent}
+            />
+          </g>
         )}
-      </div>
+      </svg>
+
+      {week.map((d, i) => (
+        <DayChip
+          key={d.date.getTime()}
+          day={d}
+          index={i}
+          layout={layout}
+          seam={seam}
+          selected={isSameDay(d.date, selected)}
+          active={runRange ? i >= runRange[0] && i <= runRange[1] : active?.index === i}
+          peeked={active?.index === i ? active.key : null}
+          calendars={calendars}
+          onFocus={() => enter(i)}
+          onBlur={() => setActive(null)}
+          onSelect={() => onSelectDay(d.date)}
+          onPeek={(key) => peek(i, key)}
+        />
+      ))}
+
+      <Readout
+        layout={layout}
+        week={week}
+        from={stage.from}
+        subject={subject}
+        peeked={peeked}
+        run={
+          runRange && runRange[0] !== runRange[1]
+            ? {
+                from: week[runRange[0]].date,
+                to: week[runRange[1]].date,
+                days: runRange[1] - runRange[0] + 1,
+              }
+            : null
+        }
+        pending={pending}
+        calendars={calendars}
+        clock={clock}
+      />
     </div>
   );
 }
 
+function centre(p: { x: number; y: number }) {
+  return { cx: p.x, cy: p.y };
+}
+
+function endpoints(from: number, to: number, deg: number) {
+  const a = polar(from, deg);
+  const b = polar(to, deg);
+  return { x1: a.x, y1: a.y, x2: b.x, y2: b.y };
+}
+
 /**
- * One readout for seven faces, in three moods.
+ * The hour scale outside the rings and the spokes through them. Spokes every
+ * three hours, the quarter-turn ones a step brighter: they are what makes a
+ * time one line across seven rings rather than seven separate guesses.
+ */
+function Scale({ layout, clock, P }: { layout: WeekLayout; clock: Clock; P: ThemePalette }) {
+  const numeral = layout.size / 2 - 11;
+  // Below this the eight three-hour numerals crowd; the four quarters stay.
+  const all = layout.size >= 420;
+  return (
+    <g pointerEvents="none">
+      {Array.from({ length: 24 }, (_, h) => {
+        const deg = angleAt(h * 60, clock);
+        const major = h % 6 === 0;
+        return (
+          <line
+            key={`t${h}`}
+            {...endpoints(layout.outer + 6, layout.outer + (major ? 15 : 10), deg)}
+            stroke={P.tick}
+            strokeOpacity={major ? 0.5 : 0.22}
+          />
+        );
+      })}
+      {Array.from({ length: 8 }, (_, q) => {
+        const major = q % 2 === 0;
+        return (
+          <line
+            key={`s${q}`}
+            {...endpoints(layout.inner, layout.outer, angleAt(q * 180, clock))}
+            stroke={P.tick}
+            strokeOpacity={major ? 0.09 : 0.05}
+          />
+        );
+      })}
+      {Array.from({ length: 8 }, (_, q) => {
+        const h = q * 3;
+        const major = h % 6 === 0;
+        if (!major && !all) return null;
+        const { x, y } = polar(numeral, angleAt(h * 60, clock));
+        const twelve = h % 12 === 0 ? 12 : h % 12;
+        return (
+          <text
+            key={`n${h}`}
+            x={x}
+            y={y}
+            textAnchor="middle"
+            dominantBaseline="central"
+            fontSize={major ? 11.5 : 10.5}
+            fontWeight={major ? 600 : 450}
+            className={major ? "fill-ink-2" : undefined}
+            fill={major ? undefined : P.numeralHour}
+          >
+            {clock === "12h" ? twelve : `${h}`.padStart(2, "0")}
+            {clock === "12h" && major && (
+              <tspan fontSize={8} dx={1.5} className="fill-ink-3 font-mono">
+                {h < 12 ? "AM" : "PM"}
+              </tspan>
+            )}
+          </text>
+        );
+      })}
+    </g>
+  );
+}
+
+/** One occurrence on its day's ring: the dial's arc at ring scale. A task's
+ *  due date is a pip; free time and a ticked plan are hollow, as on the dial. */
+function Arc({
+  occ,
+  geometry: { r, width },
+  clock,
+  color,
+  hovered,
+  onPeek,
+}: {
+  occ: Occurrence;
+  geometry: { r: number; width: number };
+  clock: Clock;
+  color: string;
+  hovered: boolean;
+  onPeek: (key: string | null) => void;
+}) {
+  const from = angleAt(occ.startMin, clock);
+  const to = angleAt(occ.endMin, clock);
+  const w = hovered ? width + 2 : width;
+  const inset = ((w / 2 / r) * 180) / Math.PI;
+  const pip = Boolean(occ.task) && occ.startMin === occ.endMin;
+  const whole = to - from >= 359.999;
+  const dot = !pip && !whole && to - from <= 2 * inset;
+  const hollow = (!occ.task && occ.event.free) || (Boolean(occ.task) && !pip && occ.done);
+  const style = { transition: `stroke-width ${MOOD}` };
+  /** Where a pip or a dot sits: the due minute, or the short event's middle. */
+  const point = pip ? from : (from + to) / 2;
+
+  let body;
+  if (pip || dot) {
+    body = (
+      <circle
+        {...centre(polar(r, point))}
+        r={pip ? w * 0.42 : w / 2}
+        fill={hollow ? "none" : color}
+        stroke={hollow ? color : "none"}
+        strokeWidth={ARC_HAIRLINE}
+        style={style}
+      />
+    );
+  } else if (hollow) {
+    body = (
+      <path
+        d={hollowPath(r, whole ? from : from + inset, whole ? to : to - inset, w)}
+        fill="none"
+        stroke={color}
+        strokeWidth={ARC_HAIRLINE}
+        style={style}
+      />
+    );
+  } else {
+    body = (
+      <path
+        d={arcPath(r, whole ? from : from + inset, whole ? to : to - inset)}
+        fill="none"
+        stroke={color}
+        strokeWidth={w}
+        strokeLinecap={whole ? "butt" : "round"}
+        style={style}
+      />
+    );
+  }
+
+  return (
+    <g>
+      {body}
+      <path
+        data-key={occ.key}
+        d={pip || dot ? arcPath(r, point - 1, point + 1) : arcPath(r, from, to)}
+        fill="none"
+        stroke="transparent"
+        strokeWidth={width + HIT_PAD}
+        strokeLinecap="round"
+        pointerEvents="stroke"
+        className="cursor-pointer"
+        onPointerEnter={() => onPeek(occ.key)}
+        onPointerLeave={() => onPeek(null)}
+      />
+    </g>
+  );
+}
+
+/**
+ * Somebody else's free gap, hollow at the outer lane: the dial's `SlotArc`
+ * at ring scale. The press books it and never starts a run of days.
+ */
+function SlotArc({
+  r,
+  width,
+  from,
+  to,
+  color,
+  onPress,
+}: {
+  r: number;
+  width: number;
+  from: number;
+  to: number;
+  color: string;
+  onPress: () => void;
+}) {
+  const [hover, setHover] = useState(false);
+  const inset = ((width / 2 / r) * 180) / Math.PI;
+  const whole = to - from >= 359.999;
+  return (
+    <g>
+      <path
+        d={hollowPath(r, whole ? from : from + inset, whole ? to : to - inset, width)}
+        fill="none"
+        stroke={color}
+        strokeOpacity={SLOT_ALPHA}
+        strokeWidth={hover ? ARC_HAIRLINE * 2 : ARC_HAIRLINE}
+        pointerEvents="none"
+      />
+      <path
+        d={arcPath(r, from, to)}
+        fill="none"
+        stroke="transparent"
+        strokeWidth={width + HIT_PAD * 2}
+        pointerEvents="stroke"
+        className="cursor-pointer"
+        onPointerEnter={() => setHover(true)}
+        onPointerLeave={() => setHover(false)}
+        onPointerDown={(e) => e.stopPropagation()}
+        onPointerUp={(e) => e.stopPropagation()}
+        onClick={onPress}
+      />
+    </g>
+  );
+}
+
+/**
+ * A day's name, on its ring at the midnight seam where the ring begins and
+ * ends: on the 24-hour face that is the top, on the twelve-hour one the
+ * bottom, and either way the hours least likely to hold an arc.
  *
- * At rest it names the week and what is in it; over a face it names the day;
- * over an arc it names the event, which is the whole reason the arcs take a
- * pointer at all. An arc at this size cannot print its own name — the label
- * rides inside a 14-unit stroke, which is five pixels here — so the name is
- * printed once, in real pixels, where there is room for it.
- *
- * One line rather than seven captions: the grid's whole argument is the
- * comparison between the faces, and seven copies of a sentence is the loudest
- * thing that could sit under it.
+ * The chip is the day's tab stop. Today is filled, the hand's day; the
+ * day the week was opened from wears an outline, which is the day ⌘D
+ * returns to. All-day events have no span on a revolution, so they ride in
+ * the chip as the mini-month's dots.
+ */
+function DayChip({
+  day,
+  index,
+  layout,
+  seam,
+  selected,
+  active,
+  peeked,
+  calendars,
+  onFocus,
+  onBlur,
+  onSelect,
+  onPeek,
+}: {
+  day: WeekDay;
+  index: number;
+  layout: WeekLayout;
+  seam: number;
+  selected: boolean;
+  active: boolean;
+  peeked: string | null;
+  calendars: Calendar[];
+  onFocus: () => void;
+  onBlur: () => void;
+  onSelect: () => void;
+  onPeek: (key: string | null) => void;
+}) {
+  const p = polar(weekRingRadius(layout, index), seam);
+  const height = Math.max(12, Math.min(18, layout.band - 2));
+  const small = layout.band < 16;
+  const shown = day.allDay.slice(0, small ? 1 : ALL_DAY_SHOWN);
+  const rest = day.allDay.length - shown.length;
+  const date = day.date;
+  return (
+    <button
+      type="button"
+      className={cn(
+        // The ring under it is the pointer's way in; the chip is the
+        // keyboard's, so it lets the pointer through to the ring.
+        "pointer-events-none absolute flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full px-1.5 whitespace-nowrap outline-none",
+        "transition-colors focus-visible:ring-1 focus-visible:ring-(--ring-40)",
+        day.today ? "bg-ink text-void" : "bg-void",
+        !day.today && selected && "ring-1 ring-(--ring-40)",
+        !day.today && (active || selected ? "text-ink" : "text-ink-3"),
+      )}
+      style={{ left: layout.cx + p.x - DIAL.C, top: layout.cy + p.y - DIAL.C, height }}
+      aria-label={`${WEEKDAYS[date.getDay()]}, ${MONTHS[date.getMonth()]} ${date.getDate()}, ${
+        day.count === 1 ? "1 event" : `${day.count} events`
+      }`}
+      onFocus={onFocus}
+      onBlur={onBlur}
+      // The keyboard's click only: a pointer press is the ring's gesture,
+      // which a dot's own press joins by carrying its `data-key`.
+      onClick={(e) => e.detail === 0 && onSelect()}
+    >
+      <span className={cn("label leading-none", small ? "text-[8.5px]" : "text-[10px]")}>
+        {WEEKDAYS[date.getDay()].slice(0, small ? 1 : 3)} {date.getDate()}
+      </span>
+      {shown.map((occ) => (
+        <span
+          key={occ.key}
+          data-key={occ.key}
+          className="pointer-events-auto size-[6px] shrink-0 cursor-pointer rounded-full transition-transform"
+          style={{
+            backgroundColor: colorOf(occ.event, calendars),
+            transform: peeked === occ.key ? "scale(1.4)" : undefined,
+          }}
+          onPointerEnter={() => onPeek(occ.key)}
+          onPointerLeave={() => onPeek(null)}
+        />
+      ))}
+      {rest > 0 && <span className="text-[9px] leading-none opacity-70">+{rest}</span>}
+    </button>
+  );
+}
+
+/**
+ * The readout, in the hole the rings leave: the week at rest, a day under
+ * the pointer, an event under it, or the run being dragged. An arc at ring
+ * size cannot print its own name, so the name is printed once, here.
  */
 function Readout({
+  layout,
   week,
   from,
   subject,
   peeked,
   run,
+  pending,
   calendars,
   clock,
 }: {
+  layout: WeekLayout;
   week: WeekDay[];
   from: Date;
   subject: WeekDay | null;
   peeked: Occurrence | null;
-  /** The run being dragged, both ends inclusive, or `null`. Takes the whole
-   *  readout over `subject` and `peeked` alike while it is live: a card
-   *  naming one end of a run — or one arc under a face the pointer is not
-   *  even on anymore, once the capture has it — is a second answer to a
-   *  question that has one. */
   run: { from: Date; to: Date; days: number } | null;
+  pending: WeekViewProps["pending"];
   calendars: Calendar[];
   clock: Clock;
 }) {
   const head = run
     ? formatDayRange(run.from, run.to)
     : subject
-      ? `${WEEKDAYS[subject.date.getDay()].slice(0, 3)} ${subject.date.getDate()}`
-      : formatDayRange(from, week[week.length - 1].date);
+      ? `${WEEKDAYS[subject.date.getDay()]} ${subject.date.getDate()}`
+      : pending
+        ? formatDayRange(pending.from, pending.to)
+        : formatDayRange(from, week[week.length - 1].date);
+  const width = layout.inner * 1.6;
 
   return (
-    <div className="flex items-center justify-center gap-2.5 px-4" style={{ height: WEEK_META_H }}>
-      <span className="label shrink-0 text-[11px] text-ink-2">{head}</span>
-      <span aria-hidden="true" className="h-3 w-px shrink-0 bg-hairline" />
+    <div
+      className="pointer-events-none absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1.5 text-center"
+      style={{ left: layout.cx, top: layout.cy, width }}
+    >
+      <span className="label max-w-full truncate text-[11px] text-ink-2">{head}</span>
       {run ? (
         <span className="caption tabular-nums">
           {run.days} day{run.days === 1 ? "" : "s"}
         </span>
+      ) : pending && !subject ? (
+        <span className="caption tabular-nums">
+          {daysBetween(pending.from, pending.to) + 1} days
+        </span>
       ) : peeked ? (
         <>
-          <span
-            aria-hidden="true"
-            className="size-[7px] shrink-0 rounded-full"
-            style={{ backgroundColor: colorOf(peeked.event, calendars) }}
-          />
-          <span className="max-w-[38ch] truncate text-[13px] text-ink">
-            {peeked.event.title || "Untitled"}
+          <span className="flex max-w-full items-center gap-1.5">
+            <span
+              aria-hidden="true"
+              className="size-[7px] shrink-0 rounded-full"
+              style={{ backgroundColor: colorOf(peeked.event, calendars) }}
+            />
+            <span className="truncate text-[13px] text-ink">
+              {peeked.event.title || "Untitled"}
+            </span>
           </span>
-          <span className="caption shrink-0 tabular-nums">{when(peeked, clock)}</span>
+          <span className="caption tabular-nums">{when(peeked, clock)}</span>
         </>
       ) : (
         <Load
           count={subject ? subject.count : week.reduce((sum, d) => sum + d.count, 0)}
           booked={subject ? subject.booked : week.reduce((sum, d) => sum + d.booked, 0)}
           free={subject ? subject.free : week.reduce((sum, d) => sum + d.free, 0)}
+          roomy={layout.inner >= 90}
         />
       )}
     </div>
@@ -725,28 +798,34 @@ function when(occ: Occurrence, clock: Clock): string {
 }
 
 /**
- * The rest mood of the readout: what the day — or, with no face under the
- * pointer, the week — is made of. The booked/free pair is the centre panel's
- * totals line at strip size, same function (`dayLoad`), same two windows
- * (whole revolution / waking), so "free" means one thing across faces; that
- * pair is what makes the strip an instrument for balancing a week rather
- * than seven pictures of days. The free clause yields below `sm`, where the
- * summed sentence no longer fits beside its head.
+ * The rest mood of the readout: what the day, or with no day under the
+ * pointer the week, is made of. The booked/free pair is the centre panel's
+ * totals line (`dayLoad`, same two windows), so "free" means one thing on
+ * both faces. Two lines where the hole is wide enough, one where it is not.
  */
-function Load({ count, booked, free }: { count: number; booked: number; free: number }) {
+function Load({
+  count,
+  booked,
+  free,
+  roomy,
+}: {
+  count: number;
+  booked: number;
+  free: number;
+  roomy: boolean;
+}) {
   return (
-    <span className="caption tabular-nums">
-      {count === 0 ? "Nothing" : count === 1 ? "1 event" : `${count} events`}
-      {booked > 0 && (
-        <>
-          <span className="text-ink-4"> · </span>
-          {formatDuration(booked)} booked
-        </>
-      )}
-      <span aria-hidden="true" className="hidden text-ink-4 sm:inline">
-        {" · "}
+    <span className="caption flex flex-col items-center tabular-nums">
+      <span>
+        {count === 0 ? "Nothing" : count === 1 ? "1 event" : `${count} events`}
+        {booked > 0 && (
+          <>
+            <span className="text-ink-4"> · </span>
+            {formatDuration(booked)} booked
+          </>
+        )}
       </span>
-      <span className="hidden sm:inline">{formatDuration(free)} free</span>
+      {roomy && <span className="text-ink-3">{formatDuration(free)} free</span>}
     </span>
   );
 }

@@ -580,7 +580,7 @@ export function useTitleCountdown(
  * An instrument is dragged, not read.
  *
  * Every gesture in this app starts with a press on a face — the dial's ring and
- * arcs, a week strip, the year ring, the life grid — and without this a press
+ * arcs, the week's rings, the year ring, the life grid — and without this a press
  * that crosses an hour numeral selects it, so one drag round the dial leaves
  * half the face highlighted in accent blue and the next drag begins by clearing
  * it. Reported from the macOS shell, where a face is all there is to point at.

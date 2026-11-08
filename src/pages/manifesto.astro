@@ -94,27 +94,40 @@ import Base from "@/layouts/Base.astro";
 
       <div>
         {
-          /* Seven faces at one rotation: the arcs sit at the same angle on
-            every circle, which is the whole of what the week view says. The
-            faces can only ever be a seventh of the tile wide, which is the
-            strip's own constraint, so the strokes are the thinnest thing on
-            the page: at 1.4 the arc was 40% of the radius and each face read
-            as a filled blob rather than a face with something on it. */
+          /* Seven rings at one rotation, the week's first day outermost: the
+            same meeting on five weekdays is one radial stripe, which is the
+            whole of what the week view says. Hairline rings so the stripe is
+            the only weight on the tile. */
         }
         <svg viewBox="0 0 64 64" class="w-full" aria-hidden="true">
           {
-            [4.57, 13.71, 22.86, 32.0, 41.14, 50.29, 59.43].map((cx) => (
-              <g>
-                <circle cx={cx} cy="32" r="4" fill="none" class="stroke-ink-4" stroke-width="0.6" />
-                <path
-                  d={`M${(cx + 3.06).toFixed(2)} 29.43A4 4 0 0 1 ${(cx + 3.98).toFixed(2)} 32.35`}
-                  fill="none"
-                  class="stroke-accent"
-                  stroke-width="1.1"
-                  stroke-linecap="round"
-                />
-              </g>
-            ))
+            [26, 23, 20, 17, 14, 11, 8].map((r, i) => {
+              const at = (deg: number) => {
+                const rad = ((deg - 90) * Math.PI) / 180;
+                return `${(32 + r * Math.cos(rad)).toFixed(2)} ${(32 + r * Math.sin(rad)).toFixed(2)}`;
+              };
+              return (
+                <g>
+                  <circle
+                    cx="32"
+                    cy="32"
+                    r={r}
+                    fill="none"
+                    class="stroke-ink-4"
+                    stroke-width="0.5"
+                  />
+                  {i < 5 && (
+                    <path
+                      d={`M${at(110)}A${r} ${r} 0 0 1 ${at(140)}`}
+                      fill="none"
+                      class="stroke-accent"
+                      stroke-width="1.6"
+                      stroke-linecap="round"
+                    />
+                  )}
+                </g>
+              );
+            })
           }
         </svg>
         <figcaption class="label mt-2 text-center text-[10px] text-ink-3">Week</figcaption>

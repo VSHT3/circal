@@ -1,194 +1,81 @@
 /* ------------------------------------------------------------------ *
- * The week: seven faces, one rotation.
+ * The week: seven days, one dial.
  *
- * Seven of the same instrument at a smaller count, all at the same rotation —
- * so a ten o'clock meeting sits at the same angle on every face and a
- * recurring thing is a shape you can see repeat across the week. That is the
- * one question the rest of the app cannot answer (⌘Y says how *busy* a day is
- * and never *when*), and angle-is-time answers it for nothing.
+ * Each day is a ring, all seven nested in one face at one rotation, the
+ * week's first day outermost. Ten o'clock is one angle for the whole week,
+ * so comparing Tuesday's morning with Thursday's is a read along one spoke,
+ * and an hour free on every day is a gap through all seven rings at once.
+ * That is the question the rest of the app cannot answer (⌘Y says how
+ * *busy* a day is and never *when*), and nesting answers it by position.
  *
- * It was a single row for one release, on the argument that a wrapped block of
- * circles is a grid and a grid is what this view exists not to be. The
- * argument was about the wrong thing. Seven circles across a landscape window
- * are necessarily a seventh of it wide — about 210px, where an arc is four
- * pixels long and a name cannot be printed anywhere near it — and a comparison
- * you cannot read is not a comparison. What carries the idea is that every
- * face keeps the same rotation and the reading order is still day order;
- * neither of those cares how many rows it takes. So the arrangement is now
- * whichever one makes the faces biggest in the box, and in a landscape window
- * that is two rows of a face nearly twice the size.
+ * It was seven separate faces for several releases, first in one row and
+ * then dealt into the biggest grid the box allowed. Neither worked: the
+ * faces were comparable only by eye-jumping between circles, two thirds of
+ * each was night, and a 4 + 3 grid read as a face that fell off its row.
  *
  * Nothing here touches the DOM. `WeekView` draws what this returns, and the
- * shell resolves the same layout to find where the dial has to zoom *to* —
- * before the strip is mounted, exactly as `lifeStage` is resolved before the
+ * shell resolves the same layout to find where the dial has to zoom *to*
+ * before the week is mounted, exactly as `lifeStage` is resolved before the
  * life grid exists.
  * ------------------------------------------------------------------ */
 
+import { DIAL, VIEW_SIZE } from "./dial";
 import { addDays, startOfWeek, type WeekStart } from "./time";
 
 export const WEEK_DAYS = 7;
 
+/** Room outside the rings for the hour scale: ticks, then numerals. */
+const SCALE = 34;
+/** Where the hour numerals sit, in from the square's edge. */
+export const WEEK_NUMERAL_INSET = 11;
 /**
- * The readout under the grid, and each face's weekday and date above it.
- *
- * Fixed, both of them, for the reason `LIFE_META_H` is: the shell resolves
- * where a face's centre lands *before* the grid exists, and a caption that
- * grew by two pixels would land the dial two pixels off the face it is
- * zooming onto.
+ * The hole in the middle, as a share of the outer radius. Inner rings are
+ * shorter, so an hour there is fewer pixels of arc; past about a third the
+ * innermost day's quarter-hour stops being visible, and below it the hole is
+ * too small to print the readout's day name in.
  */
-export const WEEK_META_H = 30;
-export const WEEK_CAPTION_H = 24;
-
-/** Air between two faces on a row, as a fraction of a face. Small: the faces
- *  are the comparison, and pushing them apart is what turns a week into seven
- *  separate pictures. */
-const GUTTER = 0.08;
-/** Air between two rows, on top of the caption that already sits there. Less
- *  than the horizontal gutter for exactly that reason — the caption is 24px of
- *  vertical air the columns do not get. */
-const ROW_GUTTER = 0.05;
-
-/**
- * Below this a face is smaller than the arcs drawn on it. Nothing in the box
- * can fix that, so the grid takes the widest row that clears the floor and
- * runs off the bottom instead — vertical, because a row that scrolls sideways
- * hides days behind an edge nobody looks at, where a column of them is the
- * scroll direction every phone already has.
- */
-export const WEEK_MIN_FACE = 132;
-
-/**
- * Where a face is big enough to carry the dial's own scale — the half-hour
- * ticks and the four hours the face is navigated by.
- *
- * Arithmetic, not taste: the numerals are 30 units in a 1000-unit viewBox, so
- * they land at `0.03 × size` pixels. At 320 that is 9.6px, which is the
- * smallest a numeral is read at rather than seen at; below it they are the
- * grey fringe the reduced face exists to avoid, and the readout is answering
- * in real pixels anyway.
- */
-export const WEEK_SCALE_FACE = 320;
-
-/**
- * How many rows the seven may be dealt into. Not every count: five and six
- * leave rows of one, which reads as a face that fell off the row above it.
- */
-const ROW_CHOICES = [1, 2, 3, 4, 7] as const;
+const HOLE = 0.36;
 
 export interface WeekLayout {
-  /** Diameter of one face, in panel pixels. */
+  /** Side of the square the dial is drawn in, in panel pixels. */
   size: number;
-  /** How many faces on each row, in day order. Widest row first, so a ragged
-   *  last row is short rather than the other way round. */
-  rows: number[];
-  /** Centre-to-centre distance between two faces on a row. */
-  pitch: number;
-  /** Centre-to-centre distance between two rows: a caption, a face, a gutter. */
-  rowPitch: number;
-  /** The box the rows are centred in. */
-  width: number;
-  /** Top edge of the first row's faces, under its caption. */
-  top: number;
-  /** Top edge of the whole group — captions, faces, readout. */
-  groupTop: number;
-  /** Every row and its caption, plus the readout. */
-  groupHeight: number;
-  /** Whether the group fits the box, or has to scroll down out of it. */
-  scrolls: boolean;
+  /** The dial's centre in the panel's content box. */
+  cx: number;
+  cy: number;
+  /** Outer edge of the first day's band and inner edge of the last's. */
+  outer: number;
+  inner: number;
+  /** Radial width of one day's band. */
+  band: number;
 }
 
 export interface WeekStage {
-  /** Local midnight of the week's Monday. */
+  /** Local midnight of the week's first day. */
   from: Date;
   layout: WeekLayout;
   /** The whole panel box the layout was resolved against. */
   box: { width: number; height: number };
 }
 
-/** Seven dealt into `rows` rows, as evenly as they go. The remainder lands on
- *  the first rows rather than the last, so the short row is at the bottom. */
-function rowCounts(rows: number): number[] {
-  const base = Math.floor(WEEK_DAYS / rows);
-  const extra = WEEK_DAYS % rows;
-  return Array.from({ length: rows }, (_, i) => base + (i < extra ? 1 : 0));
-}
-
-/** The biggest face `cols` of them can be, given the width alone. */
-function byWidth(width: number, cols: number): number {
-  return width / (cols + (cols - 1) * GUTTER);
-}
-
-/** The biggest face `rows` rows of them can be, given the height alone —
- *  every row costing a caption, and the group costing one readout. */
-function byHeight(height: number, rows: number): number {
-  const room = height - WEEK_META_H - rows * WEEK_CAPTION_H;
-  return room / (rows + (rows - 1) * ROW_GUTTER);
-}
-
-/**
- * How big seven faces can be in this box, and how to arrange them.
- *
- * Every arrangement is tried and the one with the biggest face wins, ties
- * going to the flatter one: a face's diameter is the whole of what this view
- * can be read at, and which of the five shapes delivers it is a fact about the
- * window rather than a preference. A landscape window lands on 4 + 3, a
- * portrait one on 3 + 2 + 2 or 2 + 2 + 2 + 1, and a box shaped like a column
- * on seven singles.
- *
- * The readout is inside the group rather than pinned to the foot of the panel:
- * grouped and centred, the captions, the faces and the sentence read as one
- * object, and the leftover height stays outside it where it belongs.
- */
+/** The biggest dial the box holds, centred in it. The readout lives in the
+ *  dial's hole, where the centre panel sits on the day's own face. */
 export function weekLayout(width: number, height: number): WeekLayout {
-  let rows = 1;
-  let size = 0;
-  for (const r of ROW_CHOICES) {
-    const s = Math.max(0, Math.min(byWidth(width, Math.ceil(WEEK_DAYS / r)), byHeight(height, r)));
-    // A hair of hysteresis, so two arrangements that come out equal to the
-    // pixel do not swap on a one-pixel resize.
-    if (s > size + 0.5) {
-      size = s;
-      rows = r;
-    }
-  }
-
-  // Nothing fits: take the widest row that still clears the floor and let the
-  // grid run off the bottom. Only worth doing if the height can show one
-  // floor-sized face at all — a grid that scrolls *and* is too small to read
-  // has conceded twice.
-  const oneRow = Math.max(0, height - WEEK_CAPTION_H - WEEK_META_H);
-  const scrolls = size < WEEK_MIN_FACE && oneRow >= WEEK_MIN_FACE;
-  if (scrolls) {
-    const cols = Math.max(
-      1,
-      ...ROW_CHOICES.map((r) => Math.ceil(WEEK_DAYS / r)).filter(
-        (c) => byWidth(width, c) >= WEEK_MIN_FACE,
-      ),
-    );
-    rows = Math.ceil(WEEK_DAYS / cols);
-    size = Math.min(byWidth(width, cols), oneRow);
-  }
-
-  const groupHeight = rows * (WEEK_CAPTION_H + size) + (rows - 1) * ROW_GUTTER * size + WEEK_META_H;
-  // Hard to the top once it scrolls: a scroll container that starts part-way
-  // in opens on half of Monday.
-  const groupTop = scrolls ? 0 : Math.max(0, (height - groupHeight) / 2);
+  const size = Math.max(0, Math.min(width, height));
+  const outer = Math.max(0, size / 2 - SCALE);
+  const inner = outer * HOLE;
   return {
     size,
-    rows: rowCounts(rows),
-    pitch: size * (1 + GUTTER),
-    rowPitch: WEEK_CAPTION_H + size * (1 + ROW_GUTTER),
-    width,
-    top: groupTop + WEEK_CAPTION_H,
-    groupTop,
-    groupHeight,
-    scrolls,
+    cx: width / 2,
+    cy: height / 2,
+    outer,
+    inner,
+    band: (outer - inner) / WEEK_DAYS,
   };
 }
 
 /**
- * The grid for a day, resolved against a panel box. `null` when the box has
- * not been measured yet — the shell asks for this on its first render, before
+ * The week for a day, resolved against a panel box. `null` when the box has
+ * not been measured yet: the shell asks for this on its first render, before
  * the `ResizeObserver` has said anything.
  */
 export function weekStage(
@@ -198,7 +85,7 @@ export function weekStage(
   weekStart: WeekStart,
 ): WeekStage | null {
   const box = { width: panelWidth, height: panelHeight };
-  if (box.width < 1 || box.height < WEEK_CAPTION_H + WEEK_META_H) return null;
+  if (box.width < 1 || box.height < 1) return null;
   return { from: startOfWeek(day, weekStart), layout: weekLayout(box.width, box.height), box };
 }
 
@@ -207,40 +94,40 @@ export function weekDays(from: Date): Date[] {
   return Array.from({ length: WEEK_DAYS }, (_, i) => addDays(from, i));
 }
 
-/**
- * Where one face's centre sits inside the panel's content box.
- *
- * The zoom's whole endpoint: the dial scales down onto this point, so it has
- * to be the same arithmetic the grid itself draws with — which is why both
- * callers go through this rather than each laying the faces out for
- * themselves. Every row is centred on its own, so the short one sits under the
- * middle of the one above it.
- */
-export function weekFaceCentre(layout: WeekLayout, index: number): { x: number; y: number } {
-  let row = 0;
-  let col = index;
-  while (row < layout.rows.length - 1 && col >= layout.rows[row]) {
-    col -= layout.rows[row];
-    row += 1;
-  }
-  const count = layout.rows[row];
-  const used = count * layout.size + (count - 1) * GUTTER * layout.size;
-  return {
-    x: Math.max(0, (layout.width - used) / 2) + col * layout.pitch + layout.size / 2,
-    y: layout.top + row * layout.rowPitch + layout.size / 2,
-  };
+/** Centre radius of day `index`'s band, the first day outermost. */
+export function weekRingRadius(layout: WeekLayout, index: number): number {
+  return layout.outer - layout.band * (index + 0.5);
 }
 
 /**
- * How far the dial has to shrink to become one face of the grid.
+ * Which day's band a point in the panel's content box is on, or `null` off
+ * the rings. `clamp` answers the nearest band instead, for a drag that has
+ * left the rings without leaving the gesture.
+ */
+export function weekRingAt(layout: WeekLayout, x: number, y: number, clamp = false): number | null {
+  if (layout.band <= 0) return null;
+  const r = Math.hypot(x - layout.cx, y - layout.cy);
+  const index = Math.floor((layout.outer - r) / layout.band);
+  if (index >= 0 && index < WEEK_DAYS) return index;
+  return clamp ? Math.min(WEEK_DAYS - 1, Math.max(0, index)) : null;
+}
+
+/**
+ * How far the dial has to shrink so its outermost lane lands on day
+ * `index`'s ring: the day zooms out into its own band of the week.
  *
  * The dial fills its panel, so its drawn diameter is the smaller side of the
- * box; the face's is `layout.size`. One number rather than `ZOOM_STEPS`'
- * geometric ladder, because this is a zoom of about three times rather than of
- * two orders of magnitude, and a ladder over that distance reads as a stutter.
+ * box and its outer lane sits at `DIAL.LANE` of the cropped viewBox's
+ * `VIEW_SIZE`.
  */
-export function weekZoomScale(layout: WeekLayout, panelWidth: number, panelHeight: number): number {
+export function weekZoomScale(
+  layout: WeekLayout,
+  index: number,
+  panelWidth: number,
+  panelHeight: number,
+): number {
   const dial = Math.min(panelWidth, panelHeight);
-  if (dial <= 0 || layout.size <= 0) return 1;
-  return layout.size / dial;
+  const ring = weekRingRadius(layout, index);
+  if (dial <= 0 || ring <= 0) return 1;
+  return ring / ((DIAL.LANE / VIEW_SIZE) * dial);
 }

@@ -100,7 +100,7 @@ export interface DialProps {
   slots: { start: number; end: number }[] | null;
   /**
    * A click (a press that never moved) landing inside one of those slots:
-   * the booking tap, this face's spelling. The strip's is a hit path on the
+   * the booking tap, this face's spelling. The week's is a hit path on the
    * outline; here the ring already owns the press, so the answer lives in
    * `onRingUp`'s zero-sweep branch — a drawn sweep keeps meaning exactly
    * what was drawn, over a slot or not.

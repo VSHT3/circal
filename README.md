@@ -241,7 +241,7 @@ encrypted, so anyone
 holding the link can see when you are free.
 
 **Booking one closes the loop, with no server in between.** Click a hollow
-slot — on the week strip or on the day's own dial — and a draft opens
+slot — on a week ring or on the day's own dial — and a draft opens
 covering exactly that gap; name it, trim it if you like, Save — it lands on
 _your_ calendar, and a line appears offering the reply: the saved event as a
 link to message back (their circal opens it straight into an editor, one Save
@@ -348,48 +348,41 @@ cloud sync, not ICS exports. An assistant can read, replace or clear a dated not
 `update_settings` expose synced preferences without access to device permissions,
 credentials or travel bookkeeping.
 
-## The week, as seven dials
+## The week, as seven rings
 
 `⌘E` is the one thing the rest of this cannot answer: what does my week look
 like. The year ring says how _busy_ a day was and never _when_; a column of
-text says when and gives up the shape. Seven faces do both — the same
-instrument at a different count, so nothing is conceded.
+text says when and gives up the shape. The week answers both on one dial:
+each day is a ring, nested, the week's first day outermost.
 
-The whole idea is that all seven sit at the **same rotation**. A ten o'clock
-meeting is at the same angle on every face, so a standup every weekday is the
-same mark in the same place all week and the Friday you keep giving away is a
-gap in it. That is a pattern you see rather than a list you read, and it is
-free: angle is already time.
+Every ring sits at the **same rotation**. Ten o'clock is one angle for the
+whole week, so a standup every weekday is one stripe running in from the rim,
+and the Friday you keep giving away is a gap in it. Comparing Tuesday's
+morning with Thursday's is a read along one line rather than a jump between
+two pictures. Spokes every three hours run through all seven rings to read
+against, and one more marks now, with a pip on today's ring.
 
-They are laid out for size rather than in a line. Seven circles across a
-landscape window are a seventh of it wide, which is a face too small to point
-at and far too small to label, so the seven take whichever arrangement makes
-them biggest in the window you have: four and three on a laptop, three rows on
-a tablet, two columns down a phone. Reading order is still day order and the
-rotation is still shared, which is all the idea ever needed.
+Past days dim, so where you are in the week is where colour starts. Free
+events are outlines, as on the dial; overlapping events share their day's
+ring in lanes. Each day's name sits on its ring where the day begins, at
+midnight, with a dot there for each all-day event.
 
-Each face carries what survives at that size — the rim, the arcs, the half-hour
-ticks and the four hours it is navigated by, with the ramp of light and the
-hand on today alone. No second zone, no interior, and no names on the arcs:
-a name on an arc is printed inside a stroke five pixels wide here. Instead
-there is one readout under the grid, and it answers whatever you are pointing
-at — the week, then the day, then the event. **Click an arc and it opens**;
-click anywhere else on a face and the day does, with the dial growing out of
-the very face you clicked.
-
-Seven faces is seven tab stops, so this one needs no cursor of its own: tab
-through the week and `↵` opens the day you are on. `←` and `→` step a whole
-week, because a step should move the picture by exactly the picture.
+The middle of the dial is the readout, and it answers whatever you are
+pointing at: the week, then the day, then the event. **Click an arc and it
+opens**; click anywhere else on a ring and that day does, the dial growing
+out of its own ring. With the keyboard, tab through the seven day names and
+`↵` opens the day. `←` and `→` step a whole week, because a step should move
+the picture by exactly the picture.
 
 A week also takes the gesture the year ring and the life grid already have:
-**press, drag across faces, release** and you get one event across those days,
-the readout naming the range as you go. A press that never leaves its face is
-still a click. That is the only thing on this strip you can write — the arcs
-themselves stay read-only, because seven faces of drag handles are seven
-chances to edit the wrong day, and the dial is one keystroke away.
+**press, drag across rings, release** and you get one event across those
+days, the readout naming the range as you go. A press that never leaves its
+ring is still a click. That is the only thing on the week you can write: the
+arcs themselves stay read-only, because seven days of drag handles are seven
+chances to edit the wrong one, and the dial is one keystroke away.
 
 Which day the week starts on is yours: **Settings → Week**, Monday, Sunday or
-Saturday. It is one setting for a reason — the strip, the sidebar's mini-month
+Saturday. It is one setting for a reason: the rings, the sidebar's mini-month
 and the life grid's columns are all built out of real weeks, so they move
 together and cannot end up disagreeing.
 

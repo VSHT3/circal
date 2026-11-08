@@ -254,12 +254,12 @@ export function joinedArcPath(
 /**
  * Weight of the line that traces a free event's outline, in user units.
  *
- * Derived from the stroke it is hollowing out rather than picked: the same
- * `<Face>` is drawn seven to a row at about a quarter of dial scale, so a
- * number chosen against the dial's own pixels is a number that means
- * something else on the strip. An eighth of `ARC_WIDTH` leaves ten units of
- * black between the two edges — wider than the `SEAM` two arcs keep between
- * them, so the hollow reads as a hole rather than as a thick line.
+ * Derived from the stroke it is hollowing out rather than picked: an eighth
+ * of `ARC_WIDTH` leaves ten units of black between the two edges — wider
+ * than the `SEAM` two arcs keep between them, so the hollow reads as a hole
+ * rather than as a thick line. The week draws the same constant straight in
+ * css pixels, one user unit to one pixel, so a number chosen against the
+ * dial's rendered pixels would mean something else there.
  */
 export const ARC_HAIRLINE = DIAL.ARC_WIDTH / 8;
 

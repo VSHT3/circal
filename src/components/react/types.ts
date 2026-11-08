@@ -34,14 +34,15 @@ export interface ViewFlow {
   to: ViewMode;
   /** The selected day *after* the change — which day the zoom is about. */
   day: Date;
-  /** Where that day's face in the week strip is, as a transform of the whole
+  /** Where that day's ring in the week is, as a transform of the whole
    *  panel. Carried here for the same reason the rest of this is: the element
    *  that has to apply it is the dial on its way out. */
   face: ZoomFrame;
 }
 
 /**
- * A panel scaled down onto a smaller copy of itself somewhere else in the box.
+ * A panel scaled onto a copy of itself somewhere else in the box: a dot on the
+ * life grid, or one day's ring in the week, where the scale may pass 1.
  *
  * `dx`/`dy` are a translation of the panel's *centre*, already corrected for
  * whatever `transform-origin` the panel is carrying — the life zoom needs that
@@ -223,7 +224,7 @@ export interface TopBarProps {
   /** −1 / +1: a day in day view, a year in year view. */
   onStep: (delta: number) => void;
   /** Which weekday a week starts on — the top bar's own range label follows
-   *  it, exactly as the strip and the mini-month do. */
+   *  it, exactly as the week's rings and the mini-month do. */
   weekStart: WeekStart;
   actions: ShellActions;
 }
@@ -425,68 +426,69 @@ export interface YearViewProps {
 
 export interface WeekViewProps {
   /**
-   * The strip's geometry, resolved by the shell — which needs the same layout
-   * to know where the dial has to zoom *to* before the strip is mounted, the
+   * The week's geometry, resolved by the shell — which needs the same layout
+   * to know where the dial has to zoom *to* before the week is mounted, the
    * same contract `LifeStage` has. `null` before the panel is measured.
    */
   stage: WeekStage | null;
-  /** Ticking. Only today's face draws a ramp or a hand, so the rest of the
-   *  strip is indifferent to it. */
+  /** Ticking. Only today's ring draws an elapsed hairline and the now pip,
+   *  so the other six days are indifferent to it. */
   now: Date;
-  /** The day the strip is *about*: its face carries the selection ring, and it
-   *  is the face the zoom leaves from and lands on. */
+  /** The day the week is *about*: its chip carries the selection outline, and
+   *  its ring is the one the zoom leaves from and lands on. */
   selected: Date;
   events: CalEvent[];
   calendars: Calendar[];
-  /** The task list — the strip's agendas fold plans and due pips in through
+  /** The task list — each day's agenda folds plans and due pips in through
    *  `dayAgenda`, the dial's own read path. */
   tasks: Task[];
-  /** Whole: the strip reads the clock, the arc marks and both tick channels. */
+  /** Whole: the week reads the clock, the arc marks and both tick channels. */
   settings: Settings;
   /** Name a day — which leaves this view for the dial, exactly as the year
    *  ring's click does. */
   onSelectDay: (day: Date) => void;
   /** Open the event under the pointer. An arc here opens and never moves:
-   *  seven faces of drag targets is seven chances to edit the wrong day, and
+   *  seven days of drag targets is seven chances to edit the wrong one, and
    *  the editor is a modal, so it lands over the week rather than leaving it. */
   onOpenEvent: (occ: Occurrence) => void;
   /**
    * The event the open editor is about to create, on the days it covers and
    * in the colour it currently carries — the year ring's and the life grid's
-   * own prop, because a run drawn across this strip is the same thing drawn
+   * own prop, because a run drawn across these rings is the same thing drawn
    * on those faces and neither may throw the range away when the modal
    * arrives. Both ends inclusive.
    */
   pending: { from: Date; to: Date; color: string } | null;
   /**
-   * Free time received from a link, as absolute spans. The strip clips each
-   * one to its seven faces — the whole point of showing it here: a shared
-   * week is read at one glance instead of seven arrow presses.
+   * Free time received from a link, as absolute spans. Each one is clipped to
+   * the seven days and drawn hollow on its ring's outer lane — the whole
+   * point of showing it here: a shared week is read at one glance instead of
+   * seven arrow presses.
    */
   slots: { start: number; end: number }[] | null;
   /**
    * A tap on one of those slots: the booking half of the exchange. The shell
    * opens a draft covering exactly that gap — through the editor, nothing
    * written until Save — and the save mints the reply the receiver messages
-   * back. The strip alone offers the tap: on the dial the slot's footprint
+   * back. The week alone offers the tap: on the dial the slot's footprint
    * sits inside the drag annulus, where drawing over the gap already books it.
    */
   onBookSlot: (slot: { start: number; end: number }) => void;
   /**
-   * A drag across the strip: an all-day event running `days` days from
-   * `from`, both ends inclusive — the ring's and the grid's own gesture, at
-   * the one scale that was missing it. The shell turns it into a draft in
-   * the editor exactly as it does for the other two faces.
+   * A press dragged across the rings: an all-day event running `days` days
+   * from `from`, both ends inclusive — the year ring's and the grid's own
+   * gesture, at the one scale that was missing it. The shell turns it into a
+   * draft in the editor exactly as it does for the other two faces.
    */
   onCreateSpan: (from: Date, days: number) => void;
   /**
-   * Whether a task drag is in flight. The strip stays read-only about arcs;
-   * a release over one of its faces is the same whole-day drop its span
+   * Whether a task drag is in flight. The week stays read-only about arcs;
+   * a release over one of its rings is the same whole-day drop its span
    * gesture already makes, answered through `onDropTask`.
    */
   dragging: boolean;
-  /** Release of a dragged task over one of the seven faces: plan it on that
-   *  day, at the shell's own next-free-quarter rule. */
+  /** Release of a dragged task over one of the seven rings: plan it on that
+   *  ring's day, at the shell's own next-free-quarter rule. */
   onDropTask: (day: Date) => void;
 }
 

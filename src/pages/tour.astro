@@ -23,7 +23,7 @@ const shortcuts = [
 
 <Base
   title="Tour · circal"
-  description="Read the day dial, week strip, year ring and life grid. Learn event gestures, task planning, keyboard shortcuts and optional calendar connections."
+  description="Read the day dial, week rings, year ring and life grid. Learn event gestures, task planning, keyboard shortcuts and optional calendar connections."
   scroll
 >
   <main class="mx-auto w-full max-w-[60rem] px-5 pt-10 pb-20 sm:px-8 sm:pt-14">
@@ -101,27 +101,34 @@ const shortcuts = [
         </figure>
       </article>
 
-      <article class="mt-12" aria-labelledby="week-heading">
-        <div class="view-heading">
-          <h3 id="week-heading">Week strip</h3><kbd>⌘E</kbd>
+      <article class="view-layout mt-12" aria-labelledby="week-heading">
+        <div>
+          <div class="view-heading">
+            <h3 id="week-heading">Week rings</h3><kbd>⌘E</kbd>
+          </div>
+          <p class="tour-copy mt-3">
+            Each day of the week is one ring of the same dial, the first day outermost. An hour sits
+            at the same angle on every ring, so the same meeting each weekday lines up as one
+            stripe, and an hour free all week is a gap through all seven.
+          </p>
+          <p class="tour-copy mt-3">
+            Point at an arc to name it in the middle, click it to open the event, or click elsewhere
+            on a ring to open that day. Drag across rings to make an event spanning those days. The
+            week starts on the day you choose in Settings.
+          </p>
         </div>
-        <p class="tour-copy mt-3 max-w-[44rem]">
-          Seven day faces share the same rotation, so an appointment at the same hour occupies the
-          same angle across the week. Select a face to open its day dial. The week starts on the day
-          you choose in Settings.
-        </p>
-        <figure class="mt-5">
+        <figure>
           <img
-            src="/tour/week.svg"
-            width="1600"
-            height="300"
-            alt="Seven small day dials arranged in a week strip, each showing that day’s events as coloured arcs"
+            src="/tour/week.png"
+            width="1120"
+            height="1120"
+            alt="Seven concentric rings, one per day, with each day’s events as coloured arcs at the same hours"
             class="view-image"
             loading="lazy"
             decoding="async"
           />
           <figcaption>
-            Compare occupied hours across seven days without changing the clock.
+            Past days dim, so where you are in the week is where colour starts.
           </figcaption>
         </figure>
       </article>
@@ -216,7 +223,7 @@ const shortcuts = [
         </p>
         <p class="mt-4">
           Open the sidebar with <kbd>⌘B</kbd> to find tasks grouped by deadline. Drag a task onto the
-          day dial to place a work block at a particular time, or onto a week face to plan it for that
+          day dial to place a work block at a particular time, or onto a week ring to plan it for that
           day. The block uses its estimate, or the default duration if it has no estimate.
         </p>
         <p class="mt-4">

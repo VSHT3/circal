@@ -45,15 +45,18 @@ function unrollsIn(flow: ViewFlow): boolean {
 }
 
 /**
- * Day ⇄ week zooms too, and on the same identity: the grid's face for the day
- * you are on *is* the dial, a few times smaller. Crossfading it would be the
- * one transition in the app that throws away a geometric relationship it has.
+ * Day ⇄ week zooms too, and on the same identity: the week's ring for the day
+ * you are on *is* the dial, drawn at one band's radius. Crossfading it would
+ * be the one transition in the app that throws away a geometric relationship
+ * it has.
  *
- * It is a separate pair from the life zoom because the distance is different by
- * two orders of magnitude — 1 → ~0.4 rather than 1 → 0.008 — so it takes one
- * eased tween where `ZOOM_STEPS`' geometric ladder would read as a stutter.
- * Week ⇄ year and week ⇄ life are crossfades: a week is not a magnified year
- * and a row of the life grid is not seven dials.
+ * It is a separate pair from the life zoom because the distance is different
+ * by two orders of magnitude: the dial settles onto its ring at a scale near
+ * 1 (`weekZoomScale`, above it on the outer rings and below on the inner
+ * ones) rather than at 0.008, so it takes one eased tween where `ZOOM_STEPS`'
+ * geometric ladder would read as a stutter. Week ⇄ year and week ⇄ life are
+ * crossfades: a week is not a magnified year, and a row of the life grid is
+ * not seven rings of one dial.
  */
 function stepsOut(flow: ViewFlow): boolean {
   return flow.from === "day" && flow.to === "week";
@@ -83,9 +86,9 @@ const ZOOM_OUT = { duration: 0.85, ease: "linear" as const, times: [...ZOOM_OUT_
 const ZOOM_IN = { duration: 0.8, delay: 0.3, ease: "linear" as const, times: [...ZOOM_IN_TIMES] };
 
 /**
- * The week's step, which is a zoom of about three times rather than of two
+ * The week's step, which is a change of scale near 1 rather than of two
  * orders of magnitude — so one eased tween, not a ladder. The dial holds full
- * opacity for most of the way and gives up only at the end, over the face it
+ * opacity for most of the way and gives up only at the end, over the ring it
  * has landed on: it is the same day at two sizes, and the handover should read
  * as one shape settling rather than as two pictures crossing.
  */
@@ -116,7 +119,7 @@ const STEP_IN = {
  * then reads a flow saying the *other* panel is arriving. So the leaving panel
  * started the arriving one's `active` on itself, which cancelled its own
  * `exit` and left it mounted at full opacity for ever: ⌘E then ⌘D put a dial
- * on top of a week strip that never went away. Frozen props are what stop
+ * on top of a week that never went away. Frozen props are what stop
  * that — the object the leaving panel holds is the one it resolved before the
  * flow moved, so there is nothing for motion to re-run.
  */
@@ -160,7 +163,7 @@ export const PANEL = {
       // comes up as the days settle onto it.
       //
       // The week is the exception, and waits for nothing: the dial is landing
-      // *on* one of its faces, so that face has to already be there.
+      // *on* one of its rings, so that ring has to already be there.
       transition: {
         duration: stepsOut(flow) ? STEP_MS : 0.45,
         delay: unrollsOut(flow) ? 0.44 : zoomsOut(flow) ? 0.18 : 0,
@@ -204,8 +207,8 @@ export const PANEL = {
         transition: { duration: UNROLL_OUT_MS / 1000 },
       };
     }
-    // The week leaving under a dial that is growing out of one of its faces
-    // keeps its scale: shrinking by 3% would drag that face out from under
+    // The week leaving under a dial that is growing out of one of its rings
+    // keeps its scale: shrinking by 3% would drag that ring out from under
     // the shape claiming to be it. Everything else settles back as it goes.
     return {
       opacity: 0,

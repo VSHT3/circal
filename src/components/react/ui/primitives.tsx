@@ -158,22 +158,17 @@ export function IconButton({ label, active, className, ...props }: IconButtonPro
 }
 
 /**
- * Icon + shortcut, in a pill. The top bar's vocabulary for a named action.
- *
- * The chips go at the same 900px `Segmented`'s do, and for the same reason:
- * they name a key nobody has on a window this narrow, and with them the bar's
- * two groups overflow a phone by 92px — which puts Settings off the edge of
- * the screen entirely.
+ * Icon, or a short word, in a pill: the vocabulary for a named action.
+ * Shortcuts are named in `label`, which is also the tooltip; a caller that
+ * wants a chip on screen composes one into `icon`.
  */
 export function ActionPill({
   icon,
-  keys,
   label,
   className,
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
   icon?: ReactNode;
-  keys?: string[];
   label: string;
 }) {
   return (
@@ -191,20 +186,13 @@ export function ActionPill({
       {...props}
     >
       {icon}
-      <span className="hidden items-center gap-1.5 min-[900px]:flex">
-        {keys?.map((k) => (
-          <Kbd key={k}>{k}</Kbd>
-        ))}
-      </span>
     </button>
   );
 }
 
 /**
- * Segmented control. `value` is the id of the active segment.
- *
- * The shortcut chips are hidden below 900px: they cost 48px a segment and name
- * a key nobody has on the window sizes where the top bar is short of room.
+ * Segmented control. `value` is the id of the active segment; an option's
+ * `title` is its tooltip, where a shortcut is named.
  */
 export function Segmented<T extends string>({
   value,
@@ -213,7 +201,7 @@ export function Segmented<T extends string>({
 }: {
   value: T;
   onChange: (next: T) => void;
-  options: { id: T; label: string; keys?: string[] }[];
+  options: { id: T; label: string; title?: string }[];
 }) {
   return (
     <div className="flex items-center gap-0.5 rounded-[9px] bg-(--veil-05) p-0.5">
@@ -224,6 +212,7 @@ export function Segmented<T extends string>({
             key={option.id}
             type="button"
             aria-pressed={on}
+            title={option.title}
             onClick={() => onChange(option.id)}
             className={cn(
               "label flex h-6 items-center gap-1.5 rounded-[7px] px-2 transition-colors",
@@ -234,13 +223,6 @@ export function Segmented<T extends string>({
             )}
           >
             {option.label}
-            {!on && option.keys && (
-              <span className="hidden items-center gap-1.5 min-[900px]:flex">
-                {option.keys.map((k) => (
-                  <Kbd key={k}>{k}</Kbd>
-                ))}
-              </span>
-            )}
           </button>
         );
       })}
