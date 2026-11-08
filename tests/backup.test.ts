@@ -19,7 +19,7 @@ import {
   readTask,
   backupDue,
 } from "@/lib/backup";
-import { DAILY_NOTE_FONTS, DEFAULT_SETTINGS, TOTALS_POSITIONS } from "@/lib/store";
+import { DAILY_NOTE_FONTS, DEFAULT_SETTINGS, MOON_DETAILS, TOTALS_POSITIONS } from "@/lib/store";
 import {
   ATTENDEE_MAX,
   GUEST_ADDRESS_MAX,
@@ -629,6 +629,17 @@ describe("readSettings", () => {
   it("leaves unknown moon position strings for the store's shared clamp", () => {
     expect(readSettings({ moonAt: "outside" }).moonAt).toBe("outside");
   });
+
+  it.each(MOON_DETAILS)("reads moon detail %s", (moonDetail) => {
+    expect(readSettings({ moonDetail }).moonDetail).toBe(moonDetail);
+  });
+
+  it.each([undefined, null, "icon only", "Icon", 1, {}])(
+    "defaults missing or invalid moon detail %j to the words",
+    (moonDetail) => {
+      expect(readSettings({ moonDetail }).moonDetail).toBe("icon-text");
+    },
+  );
 
   // `weekStart`'s legal values are exactly its type's three members, so this
   // check is necessarily also the validity check — unlike `wakingFrom`/`to`

@@ -15,6 +15,7 @@ import {
   polar,
   seamTrim,
   travelDots,
+  wrapDelta,
 } from "@/lib/dial";
 import { MINUTES_PER_DAY } from "@/lib/time";
 
@@ -33,6 +34,26 @@ describe("angleAt and minutesAtPoint are exact inverses", () => {
       if (diff > 1e-6) offenders.push(`minute ${m} -> ${back}`);
     }
     expect(offenders.slice(0, 5), `${offenders.length} offending minute(s)`).toEqual([]);
+  });
+});
+
+describe("wrapDelta", () => {
+  it("takes the short way round, across midnight in either direction", () => {
+    expect(wrapDelta(1430, 10)).toBe(20);
+    expect(wrapDelta(10, 1430)).toBe(-20);
+    expect(wrapDelta(600, 900)).toBe(300);
+    // Exactly half a day is read as clockwise, so a sweep never stalls there.
+    expect(wrapDelta(0, 720)).toBe(720);
+  });
+
+  it("sums hops into a sweep past a full revolution", () => {
+    let at = 0;
+    let sweep = 0;
+    for (const next of [300, 600, 900, 1200, 60, 360]) {
+      sweep += wrapDelta(at, next);
+      at = next;
+    }
+    expect(sweep).toBe(MINUTES_PER_DAY + 360);
   });
 });
 

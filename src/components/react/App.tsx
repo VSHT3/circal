@@ -2504,6 +2504,7 @@ function Shell() {
             defaultCalendar={defaultCalendar}
             clock={settings.clock}
             moon={settings.moon && settings.moonAt === "sidebar"}
+            moonDetail={settings.moonDetail}
             theme={settings.theme}
             weekStart={settings.weekStart}
             actions={actions}
@@ -2582,14 +2583,15 @@ function Shell() {
                   <WeekView
                     stage={weekBox}
                     now={now}
-                    selected={day}
                     events={visible}
                     calendars={calendars}
                     tasks={tasks}
                     settings={settings}
                     onSelectDay={(next) => actions.goDay(next)}
                     onOpenEvent={openOccurrence}
-                    pending={pendingDays}
+                    onCreate={(startMin, endMin, on) => openDraft(startMin, endMin, on)}
+                    onAdjust={adjustOccurrence}
+                    pending={pending}
                     slots={slots}
                     onBookSlot={bookSlot}
                     // The week's own span drag, handed to the same function the

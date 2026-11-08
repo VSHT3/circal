@@ -161,6 +161,16 @@ export const TOTALS_POSITIONS = [
 export type TotalsPosition = (typeof TOTALS_POSITIONS)[number];
 export type MoonPosition = "sidebar" | TotalsPosition;
 
+/** Icon alone, or the icon with the phase's name and its count to the next. */
+export const MOON_DETAILS = ["icon", "icon-text"] as const;
+export type MoonDetail = (typeof MOON_DETAILS)[number];
+
+export function readMoonDetail(value: unknown): MoonDetail {
+  return MOON_DETAILS.includes(value as MoonDetail)
+    ? (value as MoonDetail)
+    : DEFAULT_SETTINGS.moonDetail;
+}
+
 export const DAILY_NOTE_FONTS = ["default", "libron", "handwritten"] as const;
 export type DailyNoteFont = (typeof DAILY_NOTE_FONTS)[number];
 
@@ -381,6 +391,8 @@ export interface Settings {
   moon: boolean;
   /** Bottom-right by default, or the sidebar or another dial position. */
   moonAt: MoonPosition;
+  /** Whether the phase's words travel with the disc, or the disc reads alone. */
+  moonDetail: MoonDetail;
   dailyNote: boolean;
   dailyNoteAt: TotalsPosition;
   dailyNoteFont: DailyNoteFont;
@@ -601,6 +613,8 @@ export const DEFAULT_SETTINGS: Settings = {
   ambientArcLabels: "off",
   moon: true,
   moonAt: "bottom-right",
+  // The words stay, so an install that already reads them keeps reading them.
+  moonDetail: "icon-text",
   dailyNote: true,
   dailyNoteAt: "bottom-left",
   dailyNoteFont: "default",
@@ -919,6 +933,7 @@ export function sane(settings: Settings): Settings {
       settings.moonAt === "sidebar" || TOTALS_POSITIONS.includes(settings.moonAt)
         ? settings.moonAt
         : DEFAULT_SETTINGS.moonAt,
+    moonDetail: readMoonDetail(settings.moonDetail),
     dailyNoteAt: TOTALS_POSITIONS.includes(settings.dailyNoteAt)
       ? settings.dailyNoteAt
       : DEFAULT_SETTINGS.dailyNoteAt,
@@ -2246,6 +2261,11 @@ export const store = {
     )
       return;
     commit(withSettings(base, { ...base.settings, moonAt }), false);
+  },
+
+  setMoonDetail(moonDetail: MoonDetail) {
+    const base = fresh();
+    commit(withSettings(base, { ...base.settings, moonDetail: readMoonDetail(moonDetail) }), false);
   },
 
   setDailyNoteAt(dailyNoteAt: TotalsPosition) {

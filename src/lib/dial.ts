@@ -154,6 +154,25 @@ export function minutesAtPoint(x: number, y: number, clock: Clock = "12h"): numb
   return ((minutes % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
 }
 
+/** Drag granularity, on the dial and the week. Matches what a fifteen-minute
+ *  arc can actually show. */
+export const STEP = 15;
+
+/**
+ * Shortest signed distance from one ring position to another. Two positions
+ * do not say which way round the circle the pointer went, so take the short
+ * way: anything over twelve hours was a counter-clockwise drag, not a
+ * twenty-hour one.
+ *
+ * A gesture accumulates these per pointer event rather than measuring from
+ * where it started, which is what lets a drag pass the twelve-hour mark (and
+ * midnight, more than once) without the delta flipping sign underneath it.
+ */
+export function wrapDelta(from: number, to: number): number {
+  const forward = (((to - from) % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
+  return forward <= MINUTES_PER_DAY / 2 ? forward : forward - MINUTES_PER_DAY;
+}
+
 /**
  * A stroked arc with round caps grows by half a stroke width at each end, so
  * a 15-minute event would render ~40 minutes long. Shrink the sweep by that

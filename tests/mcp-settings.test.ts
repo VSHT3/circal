@@ -3,6 +3,7 @@ import { at, calendar, dailyNote, event, grave, ms, resetIds, task, taskList } f
 import {
   DAILY_NOTE_FONTS,
   DEFAULT_SETTINGS,
+  MOON_DETAILS,
   TOTALS_POSITIONS,
   YEAR_QUOTE_MAX,
   type Settings,
@@ -161,6 +162,15 @@ describe("performUpdateSettings", () => {
     expect(restored?.settings.dailyNoteFont).toBe(dailyNoteFont);
   });
 
+  it.each(MOON_DETAILS)("accepts and round-trips moon detail %s", (moonDetail) => {
+    const input = contents({ moonDetail: moonDetail === "icon" ? "icon-text" : "icon" });
+    const { mutated } = performUpdateSettings(input, { moonDetail });
+    expect(mutated.settings).toEqual({ ...input.settings, moonDetail });
+    expect(getSettings({ ...input, ...mutated })).toContain(`"moonDetail": "${moonDetail}"`);
+    const restored = readMirrorFile(serialiseMirror(mutated, 2));
+    expect(restored?.settings.moonDetail).toBe(moonDetail);
+  });
+
   it.each(TOTALS_POSITIONS)("allows inactive items to remember %s", (position) => {
     const { mutated } = performUpdateSettings(
       contents({ totals: false, moon: false, dailyNote: false }),
@@ -247,6 +257,8 @@ describe("performUpdateSettings", () => {
     ["arc mode", { arcLabels: "sometimes" }],
     ["ambient arc mode", { ambientArcLabels: "sometimes" }],
     ["moon position", { moonAt: "edge" }],
+    ["moon detail", { moonDetail: "icon only" }],
+    ["moon detail type", { moonDetail: 1 }],
     ["note position", { dailyNoteAt: "sidebar" }],
     ["note font", { dailyNoteFont: "unknown" }],
     ["note font capitalization", { dailyNoteFont: "Libron" }],

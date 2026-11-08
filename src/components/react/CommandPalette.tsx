@@ -23,9 +23,11 @@ import {
   Maximize,
   PanelLeft,
   Plus,
+  Redo2,
   RefreshCw,
   Search,
   SettingsIcon,
+  Target,
   Undo2,
   Upload,
 } from "lucide-react";
@@ -447,6 +449,7 @@ export default function CommandPalette({
         id: "cmd-go-today",
         icon: <CalendarDays {...CHROME_ICON_PROPS} />,
         title: "Go to today",
+        meta: <Kbd>T</Kbd>,
         run: () => {
           actions.goToday();
           onClose();
@@ -464,6 +467,23 @@ export default function CommandPalette({
         ),
         run: () => {
           actions.setView("day");
+          onClose();
+        },
+      },
+      {
+        id: "cmd-week-view",
+        icon: <Target {...CHROME_ICON_PROPS} />,
+        title: "Week view",
+        // ⌘E and not ⌘W, which no browser hands over: the same spelling the
+        // top bar's Week segment names in its tooltip.
+        meta: (
+          <>
+            <Kbd>{MOD}</Kbd>
+            <Kbd>E</Kbd>
+          </>
+        ),
+        run: () => {
+          actions.setView("week");
           onClose();
         },
       },
@@ -501,6 +521,10 @@ export default function CommandPalette({
         id: "cmd-tomorrow",
         icon: <ArrowRight {...CHROME_ICON_PROPS} />,
         title: "Tomorrow",
+        // The shell's arrows step whatever the view counts in — a day here, a
+        // week or a year elsewhere — so the chip is true on the dial, which is
+        // the view this row's own day-step answers for.
+        meta: <Kbd>→</Kbd>,
         run: () => {
           actions.goDay(addDays(day, 1));
           onClose();
@@ -510,6 +534,7 @@ export default function CommandPalette({
         id: "cmd-yesterday",
         icon: <ArrowLeft {...CHROME_ICON_PROPS} />,
         title: "Yesterday",
+        meta: <Kbd>←</Kbd>,
         run: () => {
           actions.goDay(addDays(day, -1));
           onClose();
@@ -519,6 +544,12 @@ export default function CommandPalette({
         id: "cmd-toggle-sidebar",
         icon: <PanelLeft {...CHROME_ICON_PROPS} />,
         title: sidebarOpen ? "Hide sidebar" : "Show sidebar",
+        meta: (
+          <>
+            <Kbd>{MOD}</Kbd>
+            <Kbd>B</Kbd>
+          </>
+        ),
         run: () => {
           actions.toggleSidebar();
           onClose();
@@ -570,6 +601,22 @@ export default function CommandPalette({
         ),
         run: () => {
           actions.undo();
+          onClose();
+        },
+      },
+      {
+        id: "cmd-redo",
+        icon: <Redo2 {...CHROME_ICON_PROPS} />,
+        title: "Redo",
+        meta: (
+          <>
+            <Kbd>{MOD}</Kbd>
+            <Kbd>⇧</Kbd>
+            <Kbd>Z</Kbd>
+          </>
+        ),
+        run: () => {
+          actions.redo();
           onClose();
         },
       },

@@ -20,6 +20,7 @@ import {
   markBackedUp,
   newId,
   readDailyNoteFont,
+  readMoonDetail,
   store,
   type Settings,
   type Snapshot,
@@ -321,6 +322,7 @@ export function readSettings(value: unknown): Settings {
     moonAt: (typeof value.moonAt === "string"
       ? value.moonAt
       : DEFAULT_SETTINGS.moonAt) as Settings["moonAt"],
+    moonDetail: readMoonDetail(value.moonDetail),
     dailyNote: typeof value.dailyNote === "boolean" ? value.dailyNote : DEFAULT_SETTINGS.dailyNote,
     dailyNoteAt: (typeof value.dailyNoteAt === "string"
       ? value.dailyNoteAt

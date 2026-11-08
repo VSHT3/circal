@@ -282,7 +282,7 @@ function grey(theme: ThemeName, level: number): string {
 }
 
 /** An id safe to put behind a `#` in a `url(…)` or an `href`. */
-function useSvgId(prefix: string): string {
+export function useSvgId(prefix: string): string {
   return `${prefix}-${useId().replace(/[^a-zA-Z0-9-]/g, "")}`;
 }
 

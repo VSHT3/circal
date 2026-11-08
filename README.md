@@ -322,6 +322,10 @@ a crescent is a crescent rather than a disc with a crescent on it and a new
 moon is nothing at all. Beside it, the phase's name, how much of it is lit, and
 how many days to the next full or new moon.
 
+The same panel chooses what the moon shows: **Icon + text**, the words beside the
+disc, or **Icon**, the disc alone at twice the size, with the phase still read out
+to screen readers.
+
 ## Daily notes
 
 The small note icon opens a directly editable Markdown note for the selected day.
@@ -359,13 +363,15 @@ Every ring sits at the **same rotation**. Ten o'clock is one angle for the
 whole week, so a standup every weekday is one stripe running in from the rim,
 and the Friday you keep giving away is a gap in it. Comparing Tuesday's
 morning with Thursday's is a read along one line rather than a jump between
-two pictures. Spokes every three hours run through all seven rings to read
-against, and one more marks now, with a pip on today's ring.
+two pictures. The hours sit outside the rings exactly as they do on the day
+dial, four faint spokes carry the quarters in, and one more line marks now,
+with a pip on today's ring.
 
-Past days dim, so where you are in the week is where colour starts. Free
-events are outlines, as on the dial; overlapping events share their day's
-ring in lanes. Each day's name sits on its ring where the day begins, at
-midnight, with a dot there for each all-day event.
+Past days dim, so where you are in the week is where colour starts. Each
+arc carries its name inside the stroke where there is room, as on the dial.
+Free events are outlines; overlapping events share their day's ring in
+lanes. Each day's name sits on its ring where the day begins, at midnight,
+with a dot there for each all-day event.
 
 The middle of the dial is the readout, and it answers whatever you are
 pointing at: the week, then the day, then the event. **Click an arc and it
@@ -374,12 +380,13 @@ out of its own ring. With the keyboard, tab through the seven day names and
 `↵` opens the day. `←` and `→` step a whole week, because a step should move
 the picture by exactly the picture.
 
-A week also takes the gesture the year ring and the life grid already have:
-**press, drag across rings, release** and you get one event across those
-days, the readout naming the range as you go. A press that never leaves its
-ring is still a click. That is the only thing on the week you can write: the
-arcs themselves stay read-only, because seven days of drag handles are seven
-chances to edit the wrong one, and the dial is one keystroke away.
+The week takes the dial's own gestures, one ring per day. **Drag along an
+empty stretch of a ring** to draw an event on that day. **Drag an arc** to
+move it: along its ring changes the time, onto another ring changes the day;
+a repeating event asks which occurrences you meant, as on the dial.
+Subscriptions stay put. **Drag from an empty stretch across rings** and you
+get one all-day event across those days. The readout names the range or the
+new time as you go, and `esc` abandons the drag.
 
 Which day the week starts on is yours: **Settings → Week**, Monday, Sunday or
 Saturday. It is one setting for a reason: the rings, the sidebar's mini-month

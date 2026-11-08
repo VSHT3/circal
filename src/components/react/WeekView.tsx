@@ -7,36 +7,57 @@
  * through every ring at once. Seven separate faces could only be compared
  * by eye-jumping between circles; see `week.ts` for that history.
  *
- * Pointing at an arc names it in the readout in the hole, the centre
- * panel's place on the day's face. A click opens the arc's event, anywhere
- * else on a ring names that day; a press dragged across rings is a run of
- * whole days, the year ring's and life grid's gesture. Arcs never move
- * here: seven days of drag targets is seven chances to edit the wrong one.
+ * The dial's own gestures, one ring per day: drag along a ring's empty
+ * stretch to draw an event on that day, drag an arc to move it (along its
+ * ring for the time, across rings for the day), drag across rings from an
+ * empty stretch for a run of whole days. A press that never moves opens
+ * the arc under it, or else that day's dial.
  * ------------------------------------------------------------------ */
 
-import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from "react";
 import {
   clipToDay,
   colorOf,
   dayAgenda,
   dayLoad,
+  inkOn,
+  markOf,
   spanLabel,
   statusOf,
   type Calendar,
   type Occurrence,
 } from "@/lib/events";
 import { weekDays, weekRingAt, weekRingRadius, type WeekLayout } from "@/lib/week";
-import { ARC_HAIRLINE, DIAL, angleAt, arcPath, hollowPath, polar } from "@/lib/dial";
 import {
+  ARC_HAIRLINE,
+  ARC_LABEL_SIZE,
+  DIAL,
+  STEP,
+  angleAt,
+  arcLabel,
+  arcPath,
+  hollowPath,
+  minutesAtPoint,
+  polar,
+  wrapDelta,
+} from "@/lib/dial";
+import {
+  MINUTES_PER_DAY,
   MONTHS,
   WEEKDAYS,
+  addDays,
   dayKey,
   daysBetween,
   formatDayRange,
   formatDuration,
   formatTimeShort,
   fromDayKey,
-  isSameDay,
   minutesOfDay,
   type Clock,
 } from "@/lib/time";
@@ -44,8 +65,10 @@ import { MOOD_MS } from "@/lib/motion";
 import { THEME_PALETTES, washHex, type ThemePalette } from "@/lib/theme";
 import { cue } from "@/lib/feedback";
 import { cn } from "@/lib/utils";
+import type { Settings } from "@/lib/store";
 import type { WeekViewProps } from "@/components/react/types";
-import { GHOST_ALPHA, SLOT_ALPHA } from "./Face";
+import { GHOST_ALPHA, SLOT_ALPHA, useSvgId } from "./Face";
+import { MarkGlyph } from "./ui/icons";
 import { useHotkeys } from "./hooks";
 
 /** How far a past arc's colour is washed toward the void: the dial's 0.42
@@ -62,6 +85,11 @@ const MAX_STROKE = 0.55;
 const HIT_PAD = 6;
 /** All-day marks printed in a day's chip before the rest become a count. */
 const ALL_DAY_SHOWN = 3;
+/** Pixels a press travels before it is a drag rather than a click. */
+const SLOP = 4;
+/** Narrowest stroke an arc name is printed inside: the dial's 11px label
+ *  needs about this much paint around it to stay legible. */
+const LABEL_STROKE = 13;
 
 const MOOD = `${MOOD_MS}ms ease`;
 
@@ -91,6 +119,19 @@ interface Subject {
   key: string | null;
 }
 
+/**
+ * The gesture in flight. `press` is undecided until the pointer travels
+ * `SLOP`: from an arc it becomes a move, from an empty stretch a draw along
+ * that ring or, if it leaves the ring first, a run of whole days. Sweeps are
+ * summed per pointer event with `wrapDelta`, the dial's own reason: two
+ * positions on a circle do not say which way round the pointer went.
+ */
+type Gesture =
+  | { kind: "press"; ring: number; key: string | null; x: number; y: number; at: number }
+  | { kind: "run"; from: number; to: number }
+  | { kind: "draw"; ring: number; anchor: number; at: number; sweep: number }
+  | { kind: "move"; occ: Occurrence; from: number; ring: number; at: number; sweep: number };
+
 /** Radius and stroke of one lane inside a day's band. */
 function laneAt(ring: number, band: number, lanes: number, lane: number) {
   const usable = band * LANE_FILL;
@@ -101,16 +142,21 @@ function laneAt(ring: number, band: number, lanes: number, lane: number) {
   };
 }
 
+function snap(minutes: number): number {
+  return Math.round(minutes / STEP) * STEP;
+}
+
 export default function WeekView({
   stage,
   now,
-  selected,
   events,
   calendars,
   tasks,
   settings,
   onSelectDay,
   onOpenEvent,
+  onCreate,
+  onAdjust,
   pending,
   slots,
   onBookSlot,
@@ -120,9 +166,7 @@ export default function WeekView({
 }: WeekViewProps) {
   const { clock, theme } = settings;
   const [active, setActive] = useState<Subject | null>(null);
-  /** A press, a drag, a release across rings. `key` is the arc the press
-   *  began on, so a click that never left it opens that event. */
-  const [run, setRun] = useState<{ from: number; to: number; key: string | null } | null>(null);
+  const [gesture, setGesture] = useState<Gesture | null>(null);
   const fieldRef = useRef<HTMLDivElement>(null);
 
   // Keyed by day rather than instant, so the minute tick does not repack
@@ -130,8 +174,8 @@ export default function WeekView({
   const fromKey = stage ? dayKey(stage.from) : "";
   const todayKey = dayKey(now);
 
-  // Escape abandons a run in flight, as on the dial and the life grid.
-  useHotkeys({ escape: () => setRun(null) }, run !== null);
+  // Escape abandons a gesture in flight, as on the dial and the life grid.
+  useHotkeys({ escape: () => setGesture(null) }, gesture !== null);
 
   /** The same `dayAgenda` the dial reads, seven times over, so the lanes a
    *  day packs into are the dial's lanes and the zoom never repacks. */
@@ -163,11 +207,11 @@ export default function WeekView({
   if (!stage || week.length === 0) return null;
   const { layout } = stage;
   const P = THEME_PALETTES[theme];
+  const busy = gesture !== null && gesture.kind !== "press";
 
   const subject = active ? week[active.index] : null;
   const peeked =
     active?.key != null ? (week[active.index].all.find((o) => o.key === active.key) ?? null) : null;
-  const runRange = run ? ([Math.min(run.from, run.to), Math.max(run.from, run.to)] as const) : null;
 
   /** Crossing onto a ring is crossing a day, so it makes the year ring's
    *  sound. On entry only: a move along one ring is not a crossing. */
@@ -182,39 +226,73 @@ export default function WeekView({
    *  leaving one arc for the next ring's fires the leave after the enter. */
   const peek = (index: number, key: string | null) =>
     setActive((prev) => (key === null && prev?.index !== index ? prev : { index, key }));
-  /** Whether this occurrence is the one being pointed at; never during a run. */
+  /** Whether this occurrence is the one being pointed at; never mid-gesture. */
   const hovered = (index: number, key: string) =>
-    !run && active?.index === index && active.key === key;
+    !busy && active?.index === index && active.key === key;
 
   const local = (e: ReactPointerEvent) => {
     const rect = fieldRef.current?.getBoundingClientRect();
     return rect ? { x: e.clientX - rect.left, y: e.clientY - rect.top } : null;
   };
+  /** The minute under a point, snapped: the dial's own inverse, recentred. */
+  const minuteAt = (x: number, y: number) =>
+    snap(minutesAtPoint(DIAL.C + x - layout.cx, DIAL.C + y - layout.cy, clock)) % MINUTES_PER_DAY;
+
+  /** Whether an arc may be dragged. A subscription's is read-only, and a
+   *  clipped piece of a longer event has no ends on this ring to carry. */
+  const movable = (occ: Occurrence) =>
+    !occ.continuesBefore &&
+    !occ.continuesAfter &&
+    !calendars.find((c) => c.id === occ.event.calendarId)?.feed;
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     const at = local(e);
     const ring = at && weekRingAt(layout, at.x, at.y);
-    if (ring == null) return;
+    if (!at || ring == null) return;
     const key = (e.target as Element).closest("[data-key]")?.getAttribute("data-key") ?? null;
     e.currentTarget.setPointerCapture(e.pointerId);
-    setRun({ from: ring, to: ring, key });
+    setGesture({ kind: "press", ring, key, x: at.x, y: at.y, at: minuteAt(at.x, at.y) });
   };
+
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     const at = local(e);
     if (!at) return;
-    if (run) {
-      const ring = weekRingAt(layout, at.x, at.y, true)!;
-      if (ring !== run.to) setRun({ ...run, to: ring });
+    if (!gesture) {
+      const ring = weekRingAt(layout, at.x, at.y);
+      if (ring == null) {
+        if (active && !(e.target as Element).closest("[data-key]")) setActive(null);
+        return;
+      }
+      enter(ring);
       return;
     }
-    const ring = weekRingAt(layout, at.x, at.y);
-    if (ring == null) {
-      if (active && !(e.target as Element).closest("[data-key]")) setActive(null);
+    const ring = weekRingAt(layout, at.x, at.y, true)!;
+    const m = minuteAt(at.x, at.y);
+    if (gesture.kind === "press") {
+      if (Math.hypot(at.x - gesture.x, at.y - gesture.y) < SLOP) return;
+      const occ = gesture.key ? week[gesture.ring].timed.find((o) => o.key === gesture.key) : null;
+      if (occ && movable(occ)) {
+        const sweep = wrapDelta(gesture.at, m);
+        setGesture({ kind: "move", occ, from: gesture.ring, ring, at: m, sweep });
+      } else if (ring !== gesture.ring) {
+        setGesture({ kind: "run", from: gesture.ring, to: ring });
+      } else {
+        const sweep = wrapDelta(gesture.at, m);
+        setGesture({ kind: "draw", ring, anchor: gesture.at, at: m, sweep });
+      }
       return;
     }
-    enter(ring);
+    if (gesture.kind === "run") {
+      if (ring !== gesture.to) setGesture({ ...gesture, to: ring });
+      return;
+    }
+    if (m === gesture.at && (gesture.kind === "draw" || ring === gesture.ring)) return;
+    const sweep = gesture.sweep + wrapDelta(gesture.at, m);
+    if (gesture.kind === "draw") setGesture({ ...gesture, at: m, sweep });
+    else setGesture({ ...gesture, ring, at: m, sweep });
   };
+
   const onPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
     // A dragged task released here names the ring's day, nothing narrower;
     // the shell hears the same release next and puts the row down.
@@ -224,30 +302,97 @@ export default function WeekView({
       if (ring != null) onDropTask(week[ring].date);
       return;
     }
-    if (!run || !runRange) return;
-    setRun(null);
-    const [lo, hi] = runRange;
-    if (lo !== hi) {
-      onCreateSpan(week[lo].date, hi - lo + 1);
-      return;
+    if (!gesture) return;
+    setGesture(null);
+    switch (gesture.kind) {
+      case "press": {
+        const occ = gesture.key ? week[gesture.ring].all.find((o) => o.key === gesture.key) : null;
+        if (occ) onOpenEvent(occ);
+        else onSelectDay(week[gesture.ring].date);
+        return;
+      }
+      case "run": {
+        const lo = Math.min(gesture.from, gesture.to);
+        const hi = Math.max(gesture.from, gesture.to);
+        if (lo === hi) onSelectDay(week[lo].date);
+        else onCreateSpan(week[lo].date, hi - lo + 1);
+        return;
+      }
+      case "draw": {
+        const span = drawn(gesture);
+        if (span.end - span.start >= STEP) onCreate(span.start, span.end, week[gesture.ring].date);
+        else onSelectDay(week[gesture.ring].date);
+        return;
+      }
+      case "move": {
+        const shift = moved(gesture);
+        if (shift === 0) onOpenEvent(gesture.occ);
+        else onAdjust(gesture.occ, shift, shift);
+        return;
+      }
     }
-    const occ = run.key ? week[lo].all.find((o) => o.key === run.key) : null;
-    if (occ) onOpenEvent(occ);
-    else onSelectDay(week[lo].date);
   };
 
-  /** The band a day is highlighted with: the run being drawn, the open
-   *  editor's draft, or the pointer's day. */
-  const wash = (d: WeekDay, i: number): { color: string; opacity: number } | null => {
-    if (runRange) {
-      return i >= runRange[0] && i <= runRange[1]
-        ? { color: P.ghost, opacity: GHOST_ALPHA * 0.2 }
-        : null;
+  /** A draw's range on its own day, clamped to that day's revolution. */
+  function drawn(g: Extract<Gesture, { kind: "draw" }>) {
+    const a = g.anchor;
+    const b = g.anchor + g.sweep;
+    return {
+      start: Math.max(0, Math.min(a, b)),
+      end: Math.min(MINUTES_PER_DAY, Math.max(a, b)),
+    };
+  }
+  /**
+   * A move's whole shift in minutes: whole days by `addDays` (a day is not
+   * always 1440 minutes), then the sweep along the ring, as one difference of
+   * instants for the shell's `onAdjust`.
+   */
+  function moved(g: Extract<Gesture, { kind: "move" }>) {
+    const start = g.occ.start.getTime();
+    const target = addDays(g.occ.start, g.ring - g.from).getTime() + g.sweep * 60_000;
+    return Math.round((target - start) / 60_000);
+  }
+
+  /** Days washed as a band: the run being drawn, or an all-day draft. */
+  const washed = (d: WeekDay, i: number): { color: string; opacity: number } | null => {
+    if (gesture?.kind === "run") {
+      const lo = Math.min(gesture.from, gesture.to);
+      const hi = Math.max(gesture.from, gesture.to);
+      return i >= lo && i <= hi ? { color: P.ghost, opacity: GHOST_ALPHA * 0.2 } : null;
     }
-    if (pending && d.date >= pending.from && d.date <= pending.to) {
-      return { color: pending.color, opacity: 0.22 };
+    if (!pending?.allDay) return null;
+    const from = new Date(pending.start);
+    const to = new Date(Math.max(pending.start, pending.end - 1));
+    return daysBetween(from, d.date) >= 0 && daysBetween(d.date, to) >= 0
+      ? { color: pending.color, opacity: 0.22 }
+      : null;
+  };
+
+  /** The arc about to exist on a ring: the draw in flight, the event being
+   *  carried, or a timed draft in the open editor. */
+  const ghosts = (
+    d: WeekDay,
+    i: number,
+  ): { start: number; end: number; color: string; opacity: number }[] => {
+    if (gesture?.kind === "draw" && gesture.ring === i) {
+      return [{ ...drawn(gesture), color: P.ghost, opacity: GHOST_ALPHA }];
     }
-    return active?.index === i ? { color: P.tick, opacity: 0.045 } : null;
+    if (gesture?.kind === "move") {
+      const shift = moved(gesture);
+      const span = clipToDay(
+        {
+          start: gesture.occ.start.getTime() + shift * 60_000,
+          end: gesture.occ.end.getTime() + shift * 60_000,
+        },
+        d.date,
+      );
+      return span ? [{ ...span, color: colorOf(gesture.occ.event, calendars), opacity: 0.9 }] : [];
+    }
+    if (pending && !pending.allDay && !gesture) {
+      const span = clipToDay(pending, d.date);
+      return span ? [{ ...span, color: pending.color, opacity: 1 }] : [];
+    }
+    return [];
   };
 
   const todayIndex = week.findIndex((d) => d.today);
@@ -258,12 +403,15 @@ export default function WeekView({
   return (
     <div
       ref={fieldRef}
-      className="relative h-full w-full touch-none select-none"
+      className={cn(
+        "relative h-full w-full touch-none select-none",
+        gesture?.kind === "move" && "cursor-grabbing",
+      )}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
-      onPointerCancel={() => setRun(null)}
-      onPointerLeave={() => !run && setActive(null)}
+      onPointerCancel={() => setGesture(null)}
+      onPointerLeave={() => !gesture && setActive(null)}
     >
       <svg
         aria-hidden="true"
@@ -277,8 +425,8 @@ export default function WeekView({
       >
         <Scale layout={layout} clock={clock} P={P} />
 
-        {/* The rings themselves, as one hit area: everywhere on a band is
-            its day, so the pointer reads as a control the whole way round. */}
+        {/* The rings themselves, as one hit area: an empty stretch of a ring
+            is where an event is drawn, so it takes the dial's crosshair. */}
         <circle
           cx={DIAL.C}
           cy={DIAL.C}
@@ -287,12 +435,13 @@ export default function WeekView({
           stroke="transparent"
           strokeWidth={layout.outer - layout.inner}
           pointerEvents="stroke"
-          className="cursor-pointer"
+          className="cursor-crosshair"
         />
 
         {week.map((d, i) => {
           const ring = weekRingRadius(layout, i);
-          const tint = wash(d, i);
+          const tint = washed(d, i);
+          const lane = laneAt(ring, layout.band, 1, 0);
           return (
             <g key={d.date.getTime()}>
               {tint && (
@@ -330,27 +479,47 @@ export default function WeekView({
               {d.slots.map((slot, s) => (
                 <SlotArc
                   key={`${slot.at}:${s}`}
-                  r={laneAt(ring, layout.band, 1, 0).r}
-                  width={laneAt(ring, layout.band, 1, 0).width}
+                  r={lane.r}
+                  width={lane.width}
                   from={angleAt(slot.start, clock)}
                   to={angleAt(slot.end, clock)}
                   color={P.ghost}
                   onPress={() => slots && onBookSlot(slots[slot.at])}
                 />
               ))}
-              {d.timed.map((occ) => (
-                <Arc
-                  key={occ.key}
-                  occ={occ}
-                  geometry={laneAt(ring, layout.band, d.lanes, occ.lane)}
-                  clock={clock}
-                  color={
-                    statusOf(occ, now) === "past" && !hovered(i, occ.key)
-                      ? washHex(theme, colorOf(occ.event, calendars), PAST_LEVEL)
-                      : colorOf(occ.event, calendars)
-                  }
-                  hovered={hovered(i, occ.key)}
-                  onPeek={(key) => peek(i, key)}
+              {d.timed.map((occ) => {
+                const lifted = gesture?.kind === "move" && gesture.occ.key === occ.key;
+                const color = colorOf(occ.event, calendars);
+                const hot = hovered(i, occ.key);
+                return (
+                  <Arc
+                    key={occ.key}
+                    occ={occ}
+                    geometry={laneAt(ring, layout.band, d.lanes, occ.lane)}
+                    clock={clock}
+                    color={
+                      statusOf(occ, now) === "past" && !hot
+                        ? washHex(theme, color, PAST_LEVEL)
+                        : color
+                    }
+                    lifted={lifted}
+                    movable={movable(occ)}
+                    hovered={hot}
+                    settings={settings}
+                    calendars={calendars}
+                    onPeek={(key) => peek(i, key)}
+                  />
+                );
+              })}
+              {ghosts(d, i).map((g, n) => (
+                <Ghost
+                  key={n}
+                  r={lane.r}
+                  width={lane.width}
+                  from={angleAt(g.start, clock)}
+                  to={angleAt(g.end, clock)}
+                  color={g.color}
+                  opacity={g.opacity}
                 />
               ))}
             </g>
@@ -364,7 +533,7 @@ export default function WeekView({
             <line
               {...endpoints(layout.inner - 4, layout.outer + 4, nowAngle)}
               stroke={P.tick}
-              strokeOpacity={run ? 0.12 : 0.32}
+              strokeOpacity={busy ? 0.12 : 0.32}
               strokeWidth={1}
             />
             <circle
@@ -383,8 +552,11 @@ export default function WeekView({
           index={i}
           layout={layout}
           seam={seam}
-          selected={isSameDay(d.date, selected)}
-          active={runRange ? i >= runRange[0] && i <= runRange[1] : active?.index === i}
+          active={
+            gesture?.kind === "run"
+              ? i >= Math.min(gesture.from, gesture.to) && i <= Math.max(gesture.from, gesture.to)
+              : active?.index === i
+          }
           peeked={active?.index === i ? active.key : null}
           calendars={calendars}
           onFocus={() => enter(i)}
@@ -394,25 +566,19 @@ export default function WeekView({
         />
       ))}
 
-      <Readout
-        layout={layout}
-        week={week}
-        from={stage.from}
-        subject={subject}
-        peeked={peeked}
-        run={
-          runRange && runRange[0] !== runRange[1]
-            ? {
-                from: week[runRange[0]].date,
-                to: week[runRange[1]].date,
-                days: runRange[1] - runRange[0] + 1,
-              }
-            : null
-        }
-        pending={pending}
-        calendars={calendars}
-        clock={clock}
-      />
+      <Readout layout={layout}>
+        {readout({
+          week,
+          from: stage.from,
+          subject,
+          peeked,
+          gesture,
+          drawn,
+          moved,
+          calendars,
+          clock,
+        })}
+      </Readout>
     </div>
   );
 }
@@ -428,87 +594,116 @@ function endpoints(from: number, to: number, deg: number) {
 }
 
 /**
- * The hour scale outside the rings and the spokes through them. Spokes every
- * three hours, the quarter-turn ones a step brighter: they are what makes a
- * time one line across seven rings rather than seven separate guesses.
+ * The day dial's scale, set outside the rings: half-hour ticks with the four
+ * cardinals heavier, all twenty-four hours with the four the face is
+ * navigated by in bold ink, and AM/PM under those on a twelve-hour face.
+ * Four faint spokes carry the cardinals in through the rings.
  */
 function Scale({ layout, clock, P }: { layout: WeekLayout; clock: Clock; P: ThemePalette }) {
-  const numeral = layout.size / 2 - 11;
-  // Below this the eight three-hour numerals crowd; the four quarters stay.
-  const all = layout.size >= 420;
+  const tickIn = layout.outer + 5;
+  const numeral = layout.outer + 25;
+  // Twenty-four numerals crowd a phone's ring; the twenty light ones step
+  // back to every other hour there, the four bold ones always stay.
+  const every = layout.size >= 520 ? 1 : 2;
+  const ticks = [];
+  for (let i = 0; i < 48; i += 1) {
+    const deg = angleAt(i * 30, clock);
+    const cardinal = i % 12 === 0;
+    const hour = i % 2 === 0;
+    ticks.push(
+      <line
+        key={`t${i}`}
+        {...endpoints(tickIn, tickIn + (cardinal ? 11 : hour ? 8 : 4), deg)}
+        stroke={P.tick}
+        strokeOpacity={cardinal ? 0.6 : hour ? 0.26 : 0.13}
+        strokeWidth={cardinal ? 1.6 : 1}
+        strokeLinecap="round"
+      />,
+    );
+  }
   return (
     <g pointerEvents="none">
+      {ticks}
+      {[0, 6, 12, 18].map((h) => (
+        <line
+          key={`s${h}`}
+          {...endpoints(layout.inner, layout.outer, angleAt(h * 60, clock))}
+          stroke={P.tick}
+          strokeOpacity={0.07}
+        />
+      ))}
       {Array.from({ length: 24 }, (_, h) => {
-        const deg = angleAt(h * 60, clock);
         const major = h % 6 === 0;
-        return (
-          <line
-            key={`t${h}`}
-            {...endpoints(layout.outer + 6, layout.outer + (major ? 15 : 10), deg)}
-            stroke={P.tick}
-            strokeOpacity={major ? 0.5 : 0.22}
-          />
-        );
-      })}
-      {Array.from({ length: 8 }, (_, q) => {
-        const major = q % 2 === 0;
-        return (
-          <line
-            key={`s${q}`}
-            {...endpoints(layout.inner, layout.outer, angleAt(q * 180, clock))}
-            stroke={P.tick}
-            strokeOpacity={major ? 0.09 : 0.05}
-          />
-        );
-      })}
-      {Array.from({ length: 8 }, (_, q) => {
-        const h = q * 3;
-        const major = h % 6 === 0;
-        if (!major && !all) return null;
+        if (!major && h % every !== 0) return null;
         const { x, y } = polar(numeral, angleAt(h * 60, clock));
         const twelve = h % 12 === 0 ? 12 : h % 12;
+        const meridiem = clock === "12h" && major;
         return (
-          <text
-            key={`n${h}`}
-            x={x}
-            y={y}
-            textAnchor="middle"
-            dominantBaseline="central"
-            fontSize={major ? 11.5 : 10.5}
-            fontWeight={major ? 600 : 450}
-            className={major ? "fill-ink-2" : undefined}
-            fill={major ? undefined : P.numeralHour}
-          >
-            {clock === "12h" ? twelve : `${h}`.padStart(2, "0")}
-            {clock === "12h" && major && (
-              <tspan fontSize={8} dx={1.5} className="fill-ink-3 font-mono">
+          <g key={`n${h}`}>
+            <text
+              x={x}
+              y={meridiem ? y - 4 : y}
+              textAnchor="middle"
+              dominantBaseline="central"
+              fontSize={major ? 15 : 10.5}
+              fontWeight={major ? 600 : 450}
+              letterSpacing={major ? "-0.02em" : undefined}
+              className={major ? "fill-ink" : undefined}
+              fill={major ? undefined : P.numeralHour}
+            >
+              {clock === "12h" ? twelve : major ? `${h}`.padStart(2, "0") : h}
+            </text>
+            {meridiem && (
+              <text
+                x={x}
+                y={y + 8}
+                textAnchor="middle"
+                dominantBaseline="central"
+                fontSize={7.5}
+                fontWeight={500}
+                letterSpacing="0.06em"
+                className="fill-ink-2 font-mono"
+              >
                 {h < 12 ? "AM" : "PM"}
-              </tspan>
+              </text>
             )}
-          </text>
+          </g>
         );
       })}
     </g>
   );
 }
 
-/** One occurrence on its day's ring: the dial's arc at ring scale. A task's
- *  due date is a pip; free time and a ticked plan are hollow, as on the dial. */
+/**
+ * One occurrence on its day's ring: the dial's arc at ring scale, its name
+ * inside the stroke where the stroke can hold one. A task's due date is a
+ * pip; free time and a ticked plan are hollow, as on the dial.
+ */
 function Arc({
   occ,
   geometry: { r, width },
   clock,
   color,
+  lifted,
+  movable,
   hovered,
+  settings,
+  calendars,
   onPeek,
 }: {
   occ: Occurrence;
   geometry: { r: number; width: number };
   clock: Clock;
   color: string;
+  /** Being carried: the ghost at the destination stands in for it. */
+  lifted: boolean;
+  movable: boolean;
   hovered: boolean;
+  settings: Settings;
+  calendars: Calendar[];
   onPeek: (key: string | null) => void;
 }) {
+  const labelId = useSvgId("week-label");
   const from = angleAt(occ.startMin, clock);
   const to = angleAt(occ.endMin, clock);
   const w = hovered ? width + 2 : width;
@@ -517,9 +712,17 @@ function Arc({
   const whole = to - from >= 359.999;
   const dot = !pip && !whole && to - from <= 2 * inset;
   const hollow = (!occ.task && occ.event.free) || (Boolean(occ.task) && !pip && occ.done);
-  const style = { transition: `stroke-width ${MOOD}` };
+  const style = { transition: `stroke-width ${MOOD}, opacity ${MOOD}` };
   /** Where a pip or a dot sits: the due minute, or the short event's middle. */
   const point = pip ? from : (from + to) / 2;
+  const mode = settings.arcLabels;
+  const mark = markOf(occ.event, calendars, settings.inheritMarks);
+  const label =
+    pip || dot || width < LABEL_STROKE || mode === "off"
+      ? null
+      : arcLabel(r, from, to, occ.event.title, mark);
+  const labelShown = mode === "always" || hovered;
+  const ink = hollow ? color : inkOn(color);
 
   let body;
   if (pip || dot) {
@@ -557,8 +760,41 @@ function Arc({
   }
 
   return (
-    <g>
+    <g opacity={lifted ? 0.25 : 1} style={{ transition: `opacity ${MOOD}` }}>
       {body}
+      {label && (
+        <g
+          opacity={labelShown ? 1 : 0}
+          pointerEvents="none"
+          style={{ transition: `opacity ${MOOD}` }}
+        >
+          <defs>
+            <path id={labelId} d={label.d} />
+          </defs>
+          {label.mark && (
+            <g
+              transform={`translate(${label.mark.x} ${label.mark.y}) rotate(${label.mark.rotate})`}
+            >
+              <MarkGlyph icon={mark} color={ink} size={label.mark.size} />
+            </g>
+          )}
+          <text
+            className="font-mono"
+            fill={ink}
+            fontSize={ARC_LABEL_SIZE}
+            fontWeight={600}
+            letterSpacing="0.01em"
+          >
+            <textPath
+              href={`#${labelId}`}
+              startOffset={`${label.startOffset}%`}
+              textAnchor="middle"
+            >
+              {label.text}
+            </textPath>
+          </text>
+        </g>
+      )}
       <path
         data-key={occ.key}
         d={pip || dot ? arcPath(r, point - 1, point + 1) : arcPath(r, from, to)}
@@ -567,7 +803,7 @@ function Arc({
         strokeWidth={width + HIT_PAD}
         strokeLinecap="round"
         pointerEvents="stroke"
-        className="cursor-pointer"
+        className={movable ? "cursor-grab" : "cursor-pointer"}
         onPointerEnter={() => onPeek(occ.key)}
         onPointerLeave={() => onPeek(null)}
       />
@@ -575,9 +811,52 @@ function Arc({
   );
 }
 
+/** The arc about to exist: a draw in flight in ghost white, a carried event
+ *  or the open editor's draft in its own colour. A zero sweep is a dot. */
+function Ghost({
+  r,
+  width,
+  from,
+  to,
+  color,
+  opacity,
+}: {
+  r: number;
+  width: number;
+  from: number;
+  to: number;
+  color: string;
+  opacity: number;
+}) {
+  const inset = ((width / 2 / r) * 180) / Math.PI;
+  const whole = to - from >= 359.999;
+  if (to - from <= 2 * inset) {
+    return (
+      <circle
+        {...centre(polar(r, (from + to) / 2))}
+        r={width / 2}
+        fill={color}
+        opacity={opacity}
+        pointerEvents="none"
+      />
+    );
+  }
+  return (
+    <path
+      d={arcPath(r, whole ? from : from + inset, whole ? to : to - inset)}
+      fill="none"
+      stroke={color}
+      strokeOpacity={opacity}
+      strokeWidth={width}
+      strokeLinecap={whole ? "butt" : "round"}
+      pointerEvents="none"
+    />
+  );
+}
+
 /**
  * Somebody else's free gap, hollow at the outer lane: the dial's `SlotArc`
- * at ring scale. The press books it and never starts a run of days.
+ * at ring scale. The press books it and never starts a gesture.
  */
 function SlotArc({
   r,
@@ -629,17 +908,15 @@ function SlotArc({
  * ends: on the 24-hour face that is the top, on the twelve-hour one the
  * bottom, and either way the hours least likely to hold an arc.
  *
- * The chip is the day's tab stop. Today is filled, the hand's day; the
- * day the week was opened from wears an outline, which is the day ⌘D
- * returns to. All-day events have no span on a revolution, so they ride in
- * the chip as the mini-month's dots.
+ * The chip is the day's tab stop. Today is filled, the hand's day. All-day
+ * events have no span on a revolution, so they ride in the chip as the
+ * mini-month's dots.
  */
 function DayChip({
   day,
   index,
   layout,
   seam,
-  selected,
   active,
   peeked,
   calendars,
@@ -652,7 +929,6 @@ function DayChip({
   index: number;
   layout: WeekLayout;
   seam: number;
-  selected: boolean;
   active: boolean;
   peeked: string | null;
   calendars: Calendar[];
@@ -675,9 +951,7 @@ function DayChip({
         // keyboard's, so it lets the pointer through to the ring.
         "pointer-events-none absolute flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full px-1.5 whitespace-nowrap outline-none",
         "transition-colors focus-visible:ring-1 focus-visible:ring-(--ring-40)",
-        day.today ? "bg-ink text-void" : "bg-void",
-        !day.today && selected && "ring-1 ring-(--ring-40)",
-        !day.today && (active || selected ? "text-ink" : "text-ink-3"),
+        day.today ? "bg-ink text-void" : cn("bg-void", active ? "text-ink" : "text-ink-3"),
       )}
       style={{ left: layout.cx + p.x - DIAL.C, top: layout.cy + p.y - DIAL.C, height }}
       aria-label={`${WEEKDAYS[date.getDay()]}, ${MONTHS[date.getMonth()]} ${date.getDate()}, ${
@@ -710,78 +984,121 @@ function DayChip({
   );
 }
 
+/** The hole the rings leave, the centre panel's place on the day's face. */
+function Readout({ layout, children }: { layout: WeekLayout; children: ReactNode }) {
+  return (
+    <div
+      className="pointer-events-none absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1.5 text-center"
+      style={{ left: layout.cx, top: layout.cy, width: layout.inner * 1.6 }}
+    >
+      {children}
+    </div>
+  );
+}
+
 /**
- * The readout, in the hole the rings leave: the week at rest, a day under
- * the pointer, an event under it, or the run being dragged. An arc at ring
- * size cannot print its own name, so the name is printed once, here.
+ * What the hole says: the gesture in flight first (the range being drawn,
+ * where the carried event lands, the run of days), then the event under the
+ * pointer, then its day, then the week. An arc at ring size cannot print a
+ * whole name and time, so they are printed once, here.
  */
-function Readout({
-  layout,
+function readout({
   week,
   from,
   subject,
   peeked,
-  run,
-  pending,
+  gesture,
+  drawn,
+  moved,
   calendars,
   clock,
 }: {
-  layout: WeekLayout;
   week: WeekDay[];
   from: Date;
   subject: WeekDay | null;
   peeked: Occurrence | null;
-  run: { from: Date; to: Date; days: number } | null;
-  pending: WeekViewProps["pending"];
+  gesture: Gesture | null;
+  drawn: (g: Extract<Gesture, { kind: "draw" }>) => { start: number; end: number };
+  moved: (g: Extract<Gesture, { kind: "move" }>) => number;
   calendars: Calendar[];
   clock: Clock;
 }) {
-  const head = run
-    ? formatDayRange(run.from, run.to)
-    : subject
-      ? `${WEEKDAYS[subject.date.getDay()]} ${subject.date.getDate()}`
-      : pending
-        ? formatDayRange(pending.from, pending.to)
-        : formatDayRange(from, week[week.length - 1].date);
-  const width = layout.inner * 1.6;
+  const dayName = (d: Date) => `${WEEKDAYS[d.getDay()]} ${d.getDate()}`;
+  const head = (text: string) => (
+    <span className="label max-w-full truncate text-[11px] text-ink-2">{text}</span>
+  );
+  const at = (d: Date, minutes: number) =>
+    formatTimeShort(new Date(d.getTime() + minutes * 60_000), clock);
 
+  if (gesture?.kind === "run") {
+    const lo = Math.min(gesture.from, gesture.to);
+    const hi = Math.max(gesture.from, gesture.to);
+    return (
+      <>
+        {head(formatDayRange(week[lo].date, week[hi].date))}
+        <span className="caption tabular-nums">{hi - lo + 1} days</span>
+      </>
+    );
+  }
+  if (gesture?.kind === "draw") {
+    const span = drawn(gesture);
+    const day = week[gesture.ring].date;
+    return (
+      <>
+        {head(dayName(day))}
+        <span className="caption tabular-nums">
+          {at(day, span.start)} – {at(day, span.end)} · {formatDuration(span.end - span.start)}
+        </span>
+      </>
+    );
+  }
+  if (gesture?.kind === "move") {
+    const shift = moved(gesture);
+    const start = new Date(gesture.occ.start.getTime() + shift * 60_000);
+    const end = new Date(gesture.occ.end.getTime() + shift * 60_000);
+    return (
+      <>
+        {head(dayName(start))}
+        <Named occ={gesture.occ} calendars={calendars} />
+        <span className="caption tabular-nums">
+          {formatTimeShort(start, clock)} – {formatTimeShort(end, clock)}
+        </span>
+      </>
+    );
+  }
+  if (peeked && subject) {
+    return (
+      <>
+        {head(dayName(subject.date))}
+        <Named occ={peeked} calendars={calendars} />
+        <span className="caption tabular-nums">{when(peeked, clock)}</span>
+      </>
+    );
+  }
+  const total = (pick: (d: WeekDay) => number) =>
+    subject ? pick(subject) : week.reduce((sum, d) => sum + pick(d), 0);
   return (
-    <div
-      className="pointer-events-none absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1.5 text-center"
-      style={{ left: layout.cx, top: layout.cy, width }}
-    >
-      <span className="label max-w-full truncate text-[11px] text-ink-2">{head}</span>
-      {run ? (
-        <span className="caption tabular-nums">
-          {run.days} day{run.days === 1 ? "" : "s"}
-        </span>
-      ) : pending && !subject ? (
-        <span className="caption tabular-nums">
-          {daysBetween(pending.from, pending.to) + 1} days
-        </span>
-      ) : peeked ? (
-        <>
-          <span className="flex max-w-full items-center gap-1.5">
-            <span
-              aria-hidden="true"
-              className="size-[7px] shrink-0 rounded-full"
-              style={{ backgroundColor: colorOf(peeked.event, calendars) }}
-            />
-            <span className="truncate text-[13px] text-ink">
-              {peeked.event.title || "Untitled"}
-            </span>
-          </span>
-          <span className="caption tabular-nums">{when(peeked, clock)}</span>
-        </>
-      ) : (
-        <Load
-          count={subject ? subject.count : week.reduce((sum, d) => sum + d.count, 0)}
-          booked={subject ? subject.booked : week.reduce((sum, d) => sum + d.booked, 0)}
-          free={subject ? subject.free : week.reduce((sum, d) => sum + d.free, 0)}
-          roomy={layout.inner >= 90}
-        />
-      )}
-    </div>
+    <>
+      {head(subject ? dayName(subject.date) : formatDayRange(from, week[week.length - 1].date))}
+      <Load
+        count={total((d) => d.count)}
+        booked={total((d) => d.booked)}
+        free={total((d) => d.free)}
+      />
+    </>
+  );
+}
+
+function Named({ occ, calendars }: { occ: Occurrence; calendars: Calendar[] }) {
+  return (
+    <span className="flex max-w-full items-center gap-1.5">
+      <span
+        aria-hidden="true"
+        className="size-[7px] shrink-0 rounded-full"
+        style={{ backgroundColor: colorOf(occ.event, calendars) }}
+      />
+      <span className="truncate text-[13px] text-ink">{occ.event.title || "Untitled"}</span>
+    </span>
   );
 }
 
@@ -801,19 +1118,9 @@ function when(occ: Occurrence, clock: Clock): string {
  * The rest mood of the readout: what the day, or with no day under the
  * pointer the week, is made of. The booked/free pair is the centre panel's
  * totals line (`dayLoad`, same two windows), so "free" means one thing on
- * both faces. Two lines where the hole is wide enough, one where it is not.
+ * both faces.
  */
-function Load({
-  count,
-  booked,
-  free,
-  roomy,
-}: {
-  count: number;
-  booked: number;
-  free: number;
-  roomy: boolean;
-}) {
+function Load({ count, booked, free }: { count: number; booked: number; free: number }) {
   return (
     <span className="caption flex flex-col items-center tabular-nums">
       <span>
@@ -825,7 +1132,7 @@ function Load({
           </>
         )}
       </span>
-      {roomy && <span className="text-ink-3">{formatDuration(free)} free</span>}
+      <span className="text-ink-3">{formatDuration(free)} free</span>
     </span>
   );
 }

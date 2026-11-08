@@ -24,10 +24,9 @@ import { addDays, startOfWeek, type WeekStart } from "./time";
 
 export const WEEK_DAYS = 7;
 
-/** Room outside the rings for the hour scale: ticks, then numerals. */
-const SCALE = 34;
-/** Where the hour numerals sit, in from the square's edge. */
-export const WEEK_NUMERAL_INSET = 11;
+/** Room outside the rings for the hour scale: the dial's ticks, then its
+ *  numerals, and a twelve-hour face's AM/PM under the four majors. */
+const SCALE = 46;
 /**
  * The hole in the middle, as a share of the outer radius. Inner rings are
  * shorter, so an hour there is fewer pixels of arc; past about a third the

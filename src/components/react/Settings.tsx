@@ -298,6 +298,7 @@ export default function Settings({
     inheritMarks,
     moon,
     moonAt,
+    moonDetail,
     dailyNote,
     dailyNoteAt,
     dailyNoteFont,
@@ -1065,6 +1066,14 @@ export default function Settings({
                                     label="Where the moon sits"
                                   />
                                 )}
+                                <Segmented
+                                  value={moonDetail}
+                                  onChange={store.setMoonDetail}
+                                  options={[
+                                    { id: "icon" as const, label: "Icon" },
+                                    { id: "icon-text" as const, label: "Icon + text" },
+                                  ]}
+                                />
                               </>
                             )}
                           </div>

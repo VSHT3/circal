@@ -45,6 +45,7 @@ export default function Sidebar({
   defaultCalendar,
   clock,
   moon,
+  moonDetail,
   theme,
   weekStart,
   actions,
@@ -234,7 +235,7 @@ export default function Sidebar({
       </section>
 
       {/* The sidebar placement follows the selected day, like the dial's moon. */}
-      {moon && <MoonPanel day={day} theme={theme} />}
+      {moon && <MoonPanel day={day} theme={theme} detail={moonDetail} />}
     </div>
   );
 

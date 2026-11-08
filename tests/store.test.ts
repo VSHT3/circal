@@ -12,6 +12,7 @@ import {
   DAILY_NOTE_FONTS,
   DEFAULT_SETTINGS,
   LIFE_EXPECTANCY_RANGE,
+  MOON_DETAILS,
   TOTALS_POSITIONS,
   dayCopies,
   duplicateOf,
@@ -1585,6 +1586,29 @@ describe("moon placement", () => {
     expect(s.store.snapshot().settings).toMatchObject({ moon: true, moonAt });
     expect(JSON.parse(s.storage.getItem(KEY)!).settings).toMatchObject({ moon: true, moonAt });
   });
+
+  it("defaults to the disc with its words", async () => {
+    const s = await freshStore();
+    expect(s.store.snapshot().settings.moonDetail).toBe("icon-text");
+  });
+
+  it.each(MOON_DETAILS)("persists the %s register", async (moonDetail) => {
+    const s = await freshStore();
+    s.store.setMoonDetail(moonDetail);
+    expect(JSON.parse(s.storage.getItem(KEY)!).settings.moonDetail).toBe(moonDetail);
+    const reloaded = await freshStore(s.storage);
+    expect(reloaded.store.snapshot().settings.moonDetail).toBe(moonDetail);
+  });
+
+  it.each([undefined, null, "icon only", "Icon", 7])(
+    "hydrates the invalid register %j with the words",
+    async (moonDetail) => {
+      const storage = new MemoryStorage();
+      storage.setItem(KEY, JSON.stringify({ schema: 2, events: [], settings: { moonDetail } }));
+      const s = await freshStore(storage);
+      expect(s.store.snapshot().settings.moonDetail).toBe("icon-text");
+    },
+  );
 });
 
 describe("exclusive dial positions", () => {

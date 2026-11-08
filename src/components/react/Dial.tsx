@@ -19,7 +19,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import { DIAL, VIEW_SIZE, minutesAtPoint } from "@/lib/dial";
+import { DIAL, STEP, VIEW_SIZE, minutesAtPoint, wrapDelta } from "@/lib/dial";
 import { clipToDay, colorOf, type Calendar, type Occurrence } from "@/lib/events";
 import { cue, type Cue } from "@/lib/feedback";
 import { ambientLevel, type Place } from "@/lib/sun";
@@ -186,24 +186,6 @@ export interface DialProps {
   /** The rim's once-a-day sweep, handed straight to `<Face>`. The shell owns
    *  when it fires (see `App.toggleDone`); the dial adds nothing. */
   shimmer: number | null;
-}
-
-/** Drag granularity. Matches what a fifteen-minute arc can actually show. */
-const STEP = 15;
-
-/**
- * Shortest signed distance from one ring position to another. Two positions
- * do not say which way round the circle the pointer went, so take the short
- * way: anything over twelve hours was a counter-clockwise drag, not a
- * twenty-hour one.
- *
- * A gesture accumulates these per pointer event rather than measuring from
- * where it started, which is what lets a drag pass the twelve-hour mark (and
- * midnight, more than once) without the delta flipping sign underneath it.
- */
-function wrapDelta(from: number, to: number): number {
-  const forward = (((to - from) % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
-  return forward <= MINUTES_PER_DAY / 2 ? forward : forward - MINUTES_PER_DAY;
 }
 
 /**
@@ -452,6 +434,7 @@ export default function Dial({
     ambientArcLabels,
     moon,
     moonAt,
+    moonDetail,
     tickSound,
     tickHaptics,
   } = settings;
@@ -1101,7 +1084,13 @@ export default function Dial({
           dailyNote={dailyNote}
           moon={
             moon && moonAt !== "sidebar" ? (
-              <MoonPanel day={day} theme={theme} compact u={moonAt === "center" ? u : 1.3} />
+              <MoonPanel
+                day={day}
+                theme={theme}
+                detail={moonDetail}
+                compact
+                u={moonAt === "center" ? u : 1.3}
+              />
             ) : null
           }
           drag={

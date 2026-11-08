@@ -7,7 +7,7 @@ import type { CalEvent, Calendar, Occurrence } from "@/lib/events";
 import type { Plan, Task, TaskList } from "@/lib/tasks";
 import type { LifeRun, LifeStage } from "@/lib/life";
 import type { WeekStage } from "@/lib/week";
-import type { Settings } from "@/lib/store";
+import type { MoonDetail, Settings } from "@/lib/store";
 import type { QuickAdd, QuickEdit } from "@/lib/quickadd";
 
 export type ViewMode = "day" | "week" | "year" | "life";
@@ -250,6 +250,8 @@ export interface SidebarProps {
   clock: Clock;
   /** True only when enabled and assigned to the sidebar by the shell. */
   moon: boolean;
+  /** The moon's register: disc alone, or disc with the phase's words. */
+  moonDetail: MoonDetail;
   /** Which greyscale the moon's two inks come from. */
   theme: ThemeName;
   /** As `TopBarProps.weekStart` — the mini-month's grid and header follow
@@ -434,9 +436,6 @@ export interface WeekViewProps {
   /** Ticking. Only today's ring draws an elapsed hairline and the now pip,
    *  so the other six days are indifferent to it. */
   now: Date;
-  /** The day the week is *about*: its chip carries the selection outline, and
-   *  its ring is the one the zoom leaves from and lands on. */
-  selected: Date;
   events: CalEvent[];
   calendars: Calendar[];
   /** The task list — each day's agenda folds plans and due pips in through
@@ -447,18 +446,24 @@ export interface WeekViewProps {
   /** Name a day — which leaves this view for the dial, exactly as the year
    *  ring's click does. */
   onSelectDay: (day: Date) => void;
-  /** Open the event under the pointer. An arc here opens and never moves:
-   *  seven days of drag targets is seven chances to edit the wrong one, and
-   *  the editor is a modal, so it lands over the week rather than leaving it. */
+  /** Open the event under a press that never moved. */
   onOpenEvent: (occ: Occurrence) => void;
+  /** A stretch of one ring drawn by dragging along it: minutes of that day,
+   *  handed to the same draft the dial's draw opens. */
+  onCreate: (startMin: number, endMin: number, on: Date) => void;
   /**
-   * The event the open editor is about to create, on the days it covers and
-   * in the colour it currently carries — the year ring's and the life grid's
-   * own prop, because a run drawn across these rings is the same thing drawn
-   * on those faces and neither may throw the range away when the modal
-   * arrives. Both ends inclusive.
+   * An arc carried to a new place: along its ring for the time, across rings
+   * for the day. One shift in minutes for both ends, the dial's `onAdjust`,
+   * so a repeating event is asked the same scope question.
    */
-  pending: { from: Date; to: Date; color: string } | null;
+  onAdjust: (occ: Occurrence, startDeltaMin: number, endDeltaMin: number) => void;
+  /**
+   * The event the open editor is about to create, in the colour it currently
+   * carries: the dial's own prop. A timed draft draws as an arc on its day's
+   * ring, an all-day one washes the rings of the days it covers, so neither a
+   * drawn stretch nor a run of days is thrown away when the modal arrives.
+   */
+  pending: { start: number; end: number; allDay: boolean; color: string } | null;
   /**
    * Free time received from a link, as absolute spans. Each one is clipped to
    * the seven days and drawn hollow on its ring's outer lane — the whole
@@ -482,9 +487,8 @@ export interface WeekViewProps {
    */
   onCreateSpan: (from: Date, days: number) => void;
   /**
-   * Whether a task drag is in flight. The week stays read-only about arcs;
-   * a release over one of its rings is the same whole-day drop its span
-   * gesture already makes, answered through `onDropTask`.
+   * Whether a task drag is in flight. A release over one of the rings names
+   * that day, answered through `onDropTask`.
    */
   dragging: boolean;
   /** Release of a dragged task over one of the seven rings: plan it on that
