@@ -17,7 +17,6 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
-  type ReactNode,
 } from "react";
 import { DIAL, STEP, VIEW_SIZE, minutesAtPoint, wrapDelta } from "@/lib/dial";
 import { clipToDay, colorOf, type Calendar, type Occurrence } from "@/lib/events";
@@ -41,6 +40,7 @@ import { useElementSize, useHotkeys } from "./hooks";
 import Face, { GHOST_ALPHA, SLOT_ALPHA, type FaceGhost, type Grip } from "./Face";
 import CenterPanel from "./CenterPanel";
 import MoonPanel from "./MoonPanel";
+import type { DialPlacement } from "./types";
 
 /**
  * A drag in flight, as the event it will commit. The shell folds it into the
@@ -74,7 +74,12 @@ export interface DialProps {
    * and its own destructure — three places to touch for a single switch.
    */
   settings: Settings;
-  dailyNote: ReactNode;
+  /**
+   * Everything the nine dial positions place, drawn by the shell: the daily
+   * note and the five complications. The moon is added here, since its
+   * centre placement is sized in this component's units.
+   */
+  widgets: DialPlacement[];
   /**
    * Where the second zone is, for its own band on its own rim — derived by the
    * shell from `settings.secondZone`, so it is not a setting itself. Its two
@@ -394,7 +399,7 @@ export default function Dial({
   occurrences,
   calendars,
   settings,
-  dailyNote,
+  widgets,
   zonePlace,
   pending,
   slots,
@@ -477,6 +482,32 @@ export default function Dial({
   const drawShift = useRef(0);
 
   const u = Math.min(width, height) / VIEW_SIZE;
+
+  /**
+   * The moon is drawn here rather than by the shell, because the centre
+   * position scales with the dial and `u` is this component's number. Every
+   * other placed item arrives already drawn; the moon joins the front of the
+   * list so a shared corner reads moon first, as it always has.
+   */
+  const items: DialPlacement[] =
+    moon && moonAt !== "sidebar"
+      ? [
+          {
+            item: "moon",
+            at: moonAt,
+            node: (
+              <MoonPanel
+                day={day}
+                theme={theme}
+                detail={moonDetail}
+                compact
+                u={moonAt === "center" ? u : 1.3}
+              />
+            ),
+          },
+          ...widgets,
+        ]
+      : widgets;
 
   /**
    * The face's own brightness. Full while the sun is up where you are, down
@@ -1081,18 +1112,7 @@ export default function Dial({
           u={u}
           settings={settings}
           ambient={ambient}
-          dailyNote={dailyNote}
-          moon={
-            moon && moonAt !== "sidebar" ? (
-              <MoonPanel
-                day={day}
-                theme={theme}
-                detail={moonDetail}
-                compact
-                u={moonAt === "center" ? u : 1.3}
-              />
-            ) : null
-          }
+          items={items}
           drag={
             draw && draw.sweep !== 0 ? drawnSpan(draw, day) : adjust ? dragSpan(adjust, day) : null
           }

@@ -352,6 +352,35 @@ cloud sync, not ICS exports. An assistant can read, replace or clear a dated not
 `update_settings` expose synced preferences without access to device permissions,
 credentials or travel bookkeeping.
 
+## Five more readings on the face
+
+Beside the moon, the daily note and the totals line, the dial can carry five
+optional readings. Each is off until you switch it on in
+**Settings → Face → Dial**, and each takes one of the same nine tiles, so a
+tile another reading already holds is dimmed.
+
+- **Countdown.** The wait to the next thing, as `in 45m` or `in 3d 4h`, with
+  its name and its time. Set it to count to the next timed event or to the
+  next deadline. While an event is running it counts to the end of it.
+- **Due tasks.** How many tasks are overdue and how many are due today, with
+  the most urgent one named. It reads `Nothing due` when there is nothing.
+- **Streak.** Consecutive days with something on one calendar of yours,
+  counted back from today. Pick the calendar in the same row; subscriptions
+  are not offered, since a streak is yours to keep.
+- **Weather.** The temperature now, the day's high and low, and optionally the
+  UV index or the air quality.
+- **Daylight left.** How much light the day has left where you are, or, after
+  sunset, when the sun comes back. Both need the place you set under
+  Lightcycle.
+
+**About the weather.** It is the only part of circal that asks anything of
+anybody else, which is why it ships switched off. While it is on, your browser
+asks [Open-Meteo](https://open-meteo.com) for the forecast at the place you
+chose, with the coordinates rounded to two decimals. There is no account, no
+key and no server of ours in between, nothing about your calendar is sent, and
+the answer is cached in your browser for half an hour. Switch it off and
+nothing is requested at all.
+
 ## The week, as seven rings
 
 `⌘E` is the one thing the rest of this cannot answer: what does my week look

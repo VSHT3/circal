@@ -13,7 +13,6 @@
  * ------------------------------------------------------------------ */
 
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import type { ReactNode } from "react";
 import {
   colorOf,
   dayLoad,
@@ -38,6 +37,7 @@ import { leadOf } from "@/lib/remind";
 import { placeName } from "@/lib/travel";
 import { cn } from "@/lib/utils";
 import type { Settings, TotalsPosition } from "@/lib/store";
+import type { DialPlacement } from "./types";
 
 export interface CenterPanelProps {
   day: Date;
@@ -54,9 +54,15 @@ export interface CenterPanelProps {
    * rows are for a surface you are working on.
    */
   ambient: boolean;
-  /** Already drawn for this day and theme; placement comes from settings. */
-  moon: ReactNode;
-  dailyNote: ReactNode;
+  /**
+   * Everything the nine positions place, already drawn, in the order the
+   * stack should read. The moon and the daily note arrive here as two
+   * entries among the complications rather than as props of their own: one
+   * list means one placement rule, and an item sharing a corner stacks
+   * under its neighbour instead of covering it. The totals line is built
+   * inside this component and placed by the same loop.
+   */
+  items: DialPlacement[];
   /** Live drag-to-create range, in minutes since midnight. */
   drag: { start: number; end: number } | null;
   hovered: string | null;
@@ -135,16 +141,14 @@ export default function CenterPanel({
   u,
   settings,
   ambient,
-  moon,
-  dailyNote,
+  items,
   drag,
   hovered,
   onHover,
   onOpen,
   onToggleDone,
 }: CenterPanelProps) {
-  const { clock, totals, totalsAt, moonAt, dailyNoteAt, wakingFrom, wakingTo, remindLead } =
-    settings;
+  const { clock, totals, totalsAt, wakingFrom, wakingTo, remindLead } = settings;
   const today = isSameDay(day, now);
   const reducedMotion = useReducedMotion();
   /** The mood, as one factor on the pair below rather than on every size. */
@@ -250,8 +254,7 @@ export default function CenterPanel({
     </motion.span>
   ) : null;
   const centred = totalsAt === "center" ? totalsLine : null;
-  const centredMoon = moonAt === "center" ? moon : null;
-  const centredNote = dailyNoteAt === "center" ? dailyNote : null;
+  const centredItems = items.filter((placement) => placement.at === "center");
 
   return (
     <div className="pointer-events-none absolute inset-0">
@@ -327,7 +330,7 @@ export default function CenterPanel({
           and a cut beside a readout that is gliding into its span reads as
           the card having crashed rather than left. */}
         <AnimatePresence initial={false}>
-          {!drag && (shown.length > 0 || centred || centredMoon || centredNote) && (
+          {!drag && (shown.length > 0 || centred || centredItems.length > 0) && (
             <motion.div
               key="card"
               className="absolute top-1/2 left-1/2 flex flex-col items-center"
@@ -661,8 +664,9 @@ export default function CenterPanel({
               )}
 
               <AnimatePresence initial={false}>{centred}</AnimatePresence>
-              {centredMoon}
-              {centredNote}
+              {centredItems.map((placement) => (
+                <div key={placement.item}>{placement.node}</div>
+              ))}
             </motion.div>
           )}
         </AnimatePresence>
@@ -671,9 +675,8 @@ export default function CenterPanel({
       {/* Complications sharing a position stack rather than cover each other. */}
       {Object.entries(CORNERS).map(([position, placement]) => {
         const placedTotals = totalsAt === position ? totalsLine : null;
-        const placedMoon = moonAt === position ? moon : null;
-        const placedNote = dailyNoteAt === position ? dailyNote : null;
-        if (!placedTotals && !placedMoon && !placedNote) return null;
+        const placed = items.filter((entry) => entry.at === position);
+        if (!placedTotals && placed.length === 0) return null;
         return (
           <div key={position} className={cn("absolute inset-0 flex p-4", placement)}>
             <div
@@ -687,8 +690,9 @@ export default function CenterPanel({
               )}
             >
               <AnimatePresence initial={false}>{placedTotals}</AnimatePresence>
-              {placedMoon}
-              {placedNote}
+              {placed.map((entry) => (
+                <div key={entry.item}>{entry.node}</div>
+              ))}
             </div>
           </div>
         );

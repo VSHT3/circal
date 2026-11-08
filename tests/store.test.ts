@@ -1692,6 +1692,173 @@ describe("exclusive dial positions", () => {
   });
 });
 
+describe("corner widgets", () => {
+  const corners = [
+    { item: "countdown", at: "countdownAt", tile: "top-left" },
+    { item: "dueTasks", at: "dueTasksAt", tile: "left" },
+    { item: "streak", at: "streakAt", tile: "right" },
+    { item: "weather", at: "weatherAt", tile: "top-right" },
+    { item: "lightLeft", at: "lightLeftAt", tile: "top" },
+  ] as const;
+
+  it("all five default off, each with a tile of its own", async () => {
+    const s = await freshStore();
+    const settings = s.store.snapshot().settings;
+    for (const { item, at: field, tile } of corners) {
+      expect.soft(settings[item]).toBe(false);
+      expect.soft(settings[field]).toBe(tile);
+    }
+    expect(new Set(corners.map(({ at: field }) => settings[field])).size).toBe(corners.length);
+  });
+
+  it.each(corners)("persists the $item switch across a reload", async ({ item }) => {
+    const s = await freshStore();
+    s.store.setToggle(item, true);
+    expect(JSON.parse(s.storage.getItem(KEY)!).settings[item]).toBe(true);
+    const reloaded = await freshStore(s.storage);
+    expect(reloaded.store.snapshot().settings[item]).toBe(true);
+  });
+
+  it.each(corners)("moves $item onto a free tile", async ({ item, at: field }) => {
+    const s = await freshStore();
+    s.store.setToggle(item, true);
+    s.store.setDialItemAt(item, "bottom");
+    expect(s.store.snapshot().settings[field]).toBe("bottom");
+    const reloaded = await freshStore(s.storage);
+    expect(reloaded.store.snapshot().settings[field]).toBe("bottom");
+  });
+
+  it.each(corners)("refuses $item an occupied tile", async ({ item, at: field }) => {
+    const s = await freshStore();
+    s.store.setToggle(item, true);
+    const before = s.store.snapshot().settings;
+    s.store.setDialItemAt(item, before.moonAt as StoreModule.TotalsPosition);
+    expect(s.store.snapshot().settings[field]).toBe(before[field]);
+  });
+
+  it("gives a corner switched on a free tile rather than an occupied one", async () => {
+    const s = await freshStore();
+    s.store.setDialItemAt("countdown", "bottom");
+    s.store.setToggle("dueTasks", true);
+    s.store.setDialItemAt("dueTasks", "bottom");
+    expect(s.store.snapshot().settings.dueTasksAt).toBe("bottom");
+    s.store.setToggle("countdown", true);
+    const settings = s.store.snapshot().settings;
+    expect(settings.countdownAt).not.toBe("bottom");
+    expect(settings.dueTasksAt).toBe("bottom");
+    expect(settings.countdownAt).not.toBe(settings.moonAt);
+    expect(settings.countdownAt).not.toBe(settings.dailyNoteAt);
+  });
+
+  it("repairs a stored collision between two corners", async () => {
+    const storage = new MemoryStorage();
+    storage.setItem(
+      KEY,
+      JSON.stringify({
+        schema: 2,
+        events: [],
+        calendars: [],
+        settings: {
+          moon: true,
+          moonAt: "bottom-right",
+          countdown: true,
+          countdownAt: "top",
+          weather: true,
+          weatherAt: "top",
+        },
+      }),
+    );
+    const s = await freshStore(storage);
+    const settings = s.store.snapshot().settings;
+    expect(settings.countdownAt).toBe("top");
+    expect(settings.weatherAt).not.toBe("top");
+    expect(settings.weatherAt).not.toBe("bottom-right");
+  });
+
+  it.each([
+    { field: "countdownAt", want: "top-left" },
+    { field: "dueTasksAt", want: "left" },
+    { field: "streakAt", want: "right" },
+    { field: "weatherAt", want: "top-right" },
+    { field: "lightLeftAt", want: "top" },
+  ] as const)("hydrates an unreadable $field to $want", async ({ field, want }) => {
+    const storage = new MemoryStorage();
+    storage.setItem(
+      KEY,
+      JSON.stringify({ schema: 2, events: [], settings: { [field]: "sidebar" } }),
+    );
+    const s = await freshStore(storage);
+    expect(s.store.snapshot().settings[field]).toBe(want);
+  });
+
+  it.each(["event", "deadline"] as const)("persists the %s countdown reading", async (to) => {
+    const s = await freshStore();
+    s.store.setCountdownTo(to);
+    expect(JSON.parse(s.storage.getItem(KEY)!).settings.countdownTo).toBe(to);
+    const reloaded = await freshStore(s.storage);
+    expect(reloaded.store.snapshot().settings.countdownTo).toBe(to);
+  });
+
+  it.each([undefined, null, "Event", "task", 7])(
+    "hydrates the invalid countdown reading %j as the next event",
+    async (countdownTo) => {
+      const storage = new MemoryStorage();
+      storage.setItem(KEY, JSON.stringify({ schema: 2, events: [], settings: { countdownTo } }));
+      const s = await freshStore(storage);
+      expect(s.store.snapshot().settings.countdownTo).toBe("event");
+    },
+  );
+
+  it.each(["none", "uv", "air"] as const)("persists the %s weather extra", async (extra) => {
+    const s = await freshStore();
+    s.store.setWeatherExtra(extra);
+    expect(JSON.parse(s.storage.getItem(KEY)!).settings.weatherExtra).toBe(extra);
+    const reloaded = await freshStore(s.storage);
+    expect(reloaded.store.snapshot().settings.weatherExtra).toBe(extra);
+  });
+
+  it.each([undefined, null, "UV", "aqi", 7])(
+    "hydrates the invalid weather extra %j as none",
+    async (weatherExtra) => {
+      const storage = new MemoryStorage();
+      storage.setItem(KEY, JSON.stringify({ schema: 2, events: [], settings: { weatherExtra } }));
+      const s = await freshStore(storage);
+      expect(s.store.snapshot().settings.weatherExtra).toBe("none");
+    },
+  );
+
+  it("keeps the streak's calendar id unchecked, like the default calendar", async () => {
+    const s = await freshStore();
+    s.store.setStreakCalendar("cal-that-left");
+    expect(JSON.parse(s.storage.getItem(KEY)!).settings.streakCalendar).toBe("cal-that-left");
+    const reloaded = await freshStore(s.storage);
+    expect(reloaded.store.snapshot().settings.streakCalendar).toBe("cal-that-left");
+    reloaded.store.setStreakCalendar("");
+    expect(reloaded.store.snapshot().settings.streakCalendar).toBe("");
+  });
+
+  it.each([undefined, null, 7, {}])(
+    "hydrates the unreadable streak calendar %j as none chosen",
+    async (streakCalendar) => {
+      const storage = new MemoryStorage();
+      storage.setItem(KEY, JSON.stringify({ schema: 2, events: [], settings: { streakCalendar } }));
+      const s = await freshStore(storage);
+      expect(s.store.snapshot().settings.streakCalendar).toBe("");
+    },
+  );
+
+  it.each([
+    { name: "a string", stored: "true" },
+    { name: "a number", stored: 1 },
+    { name: "null", stored: null },
+  ])("hydrates the weather switch set to $name as off", async ({ stored }) => {
+    const storage = new MemoryStorage();
+    storage.setItem(KEY, JSON.stringify({ schema: 2, events: [], settings: { weather: stored } }));
+    const s = await freshStore(storage);
+    expect(s.store.snapshot().settings.weather).toBe(false);
+  });
+});
+
 describe("sane() via parsing a stored blob", () => {
   it("a malformed stored birth is dropped to empty, the same as the setLife path", async () => {
     const storage = new MemoryStorage();

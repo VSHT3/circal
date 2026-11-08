@@ -1,13 +1,14 @@
 /* Shared prop contracts between the shell (`App.tsx`) and its panels. */
 
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 import type { ThemeName } from "@/lib/theme";
 import type { Clock, WeekStart } from "@/lib/time";
 import type { CalEvent, Calendar, Occurrence } from "@/lib/events";
 import type { Plan, Task, TaskList } from "@/lib/tasks";
 import type { LifeRun, LifeStage } from "@/lib/life";
 import type { WeekStage } from "@/lib/week";
-import type { MoonDetail, Settings } from "@/lib/store";
+import type { CountdownTo, DialItem, MoonDetail, Settings, TotalsPosition } from "@/lib/store";
+import type { Place } from "@/lib/sun";
 import type { QuickAdd, QuickEdit } from "@/lib/quickadd";
 
 export type ViewMode = "day" | "week" | "year" | "life";
@@ -592,6 +593,61 @@ export interface CommandPaletteProps {
    * palette: the thread stays lit after ⌘P closes, so it can be read.
    */
   onSearch: (query: string) => void;
+}
+
+/**
+ * One thing the nine dial positions place: which item it is, where it sits,
+ * and what it draws. The shell builds the nodes because it holds the day's
+ * events, tasks and calendars; `CenterPanel` only places them.
+ */
+export interface DialPlacement {
+  item: DialItem;
+  at: TotalsPosition;
+  node: ReactNode;
+}
+
+/**
+ * The dial's complications, one interface each. They take the data they read
+ * rather than `settings` whole: each is one reading, and the fields it needs
+ * are the fields its own sentence names. `u` is the compact drawing's scale,
+ * the moon's own.
+ */
+export interface CountdownWidgetProps {
+  events: CalEvent[];
+  calendars: Calendar[];
+  tasks: Task[];
+  now: Date;
+  clock: Clock;
+  to: CountdownTo;
+  u: number;
+}
+
+export interface DueTasksWidgetProps {
+  tasks: Task[];
+  now: Date;
+  u: number;
+}
+
+export interface StreakWidgetProps {
+  events: CalEvent[];
+  calendars: Calendar[];
+  /** The calendar the streak is counted on; `""` or an unknown id prompts instead. */
+  calendarId: string;
+  today: Date;
+  u: number;
+}
+
+/** The one widget that takes `settings`: the hook reads three of its fields. */
+export interface WeatherWidgetProps {
+  settings: Settings;
+  u: number;
+}
+
+export interface LightLeftWidgetProps {
+  now: Date;
+  place: Place | null;
+  clock: Clock;
+  u: number;
 }
 
 /**

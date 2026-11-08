@@ -8,10 +8,12 @@ import {
   AMBIENT_DELAYS,
   ARC_LABEL_MODES,
   BACKUP_INTERVALS,
+  COUNTDOWN_TARGETS,
   DAILY_NOTE_FONTS,
   LIFE_EXPECTANCY_RANGE,
   MOON_DETAILS,
   TOTALS_POSITIONS,
+  WEATHER_EXTRAS,
   WEEK_STARTS,
   YEAR_QUOTE_MAX,
   sane,
@@ -80,6 +82,25 @@ export const settingsPatchSchema = z
     dailyNote: z.boolean(),
     dailyNoteAt: z.enum(TOTALS_POSITIONS),
     dailyNoteFont: z.enum(DAILY_NOTE_FONTS),
+    countdown: z.boolean(),
+    countdownAt: z.enum(TOTALS_POSITIONS),
+    countdownTo: z.enum(COUNTDOWN_TARGETS),
+    dueTasks: z.boolean(),
+    dueTasksAt: z.enum(TOTALS_POSITIONS),
+    streak: z.boolean(),
+    streakAt: z.enum(TOTALS_POSITIONS),
+    streakCalendar: z
+      .string()
+      .describe('A calendar id the streak counts days on, or "" for none chosen.'),
+    weather: z
+      .boolean()
+      .describe(
+        "The only preference that makes circal request anything from another server; off unless asked for.",
+      ),
+    weatherAt: z.enum(TOTALS_POSITIONS),
+    weatherExtra: z.enum(WEATHER_EXTRAS),
+    lightLeft: z.boolean(),
+    lightLeftAt: z.enum(TOTALS_POSITIONS),
     remind: z
       .boolean()
       .describe(
@@ -175,7 +196,16 @@ export function performUpdateSettings(contents: MirrorContents, patch: unknown):
       );
     }
   }
-  for (const key of ["totalsAt", "moonAt", "dailyNoteAt"] as const) {
+  for (const key of [
+    "totalsAt",
+    "moonAt",
+    "dailyNoteAt",
+    "countdownAt",
+    "dueTasksAt",
+    "streakAt",
+    "weatherAt",
+    "lightLeftAt",
+  ] as const) {
     if (merged[key] !== normalized[key]) {
       throw new RefusalError(
         "Enabled dial items must use different positions. No settings were changed.",

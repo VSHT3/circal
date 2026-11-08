@@ -209,6 +209,78 @@ describe("performUpdateSettings", () => {
     });
   });
 
+  it("accepts a whole corner widget, and the mirror carries it", () => {
+    const input = contents();
+    const patch = {
+      countdown: true,
+      countdownAt: "bottom",
+      countdownTo: "deadline",
+      weather: true,
+      weatherAt: "top",
+      weatherExtra: "air",
+      streak: true,
+      streakAt: "left",
+      streakCalendar: "home",
+      dueTasks: true,
+      dueTasksAt: "top-left",
+      lightLeft: true,
+      lightLeftAt: "right",
+    };
+    const { mutated } = performUpdateSettings(input, patch);
+    expect(mutated.settings).toEqual({ ...input.settings, ...patch });
+    expect(getSettings({ ...input, ...mutated })).toContain('"weatherExtra": "air"');
+    const restored = readMirrorFile(serialiseMirror(mutated, 2));
+    expect(restored?.settings).toMatchObject(patch);
+  });
+
+  it.each(TOTALS_POSITIONS)("allows an inactive corner to remember %s", (position) => {
+    const { mutated } = performUpdateSettings(contents(), {
+      countdownAt: position,
+      dueTasksAt: position,
+      streakAt: position,
+      weatherAt: position,
+      lightLeftAt: position,
+    });
+    expect(mutated.settings).toMatchObject({
+      countdownAt: position,
+      dueTasksAt: position,
+      streakAt: position,
+      weatherAt: position,
+      lightLeftAt: position,
+    });
+  });
+
+  it.each([
+    { countdown: true, countdownAt: "bottom-right" },
+    { weather: true, weatherAt: "bottom-left" },
+    { streak: true, dueTasks: true, streakAt: "top", dueTasksAt: "top" },
+  ])("refuses a corner patch that occupies an enabled tile: %j", (patch) => {
+    const input = contents();
+    const before = structuredClone(input);
+    expect(() => performUpdateSettings(input, patch)).toThrow(RefusalError);
+    expect(input).toEqual(before);
+  });
+
+  it.each([
+    ["countdown reading", { countdownTo: "task" }],
+    ["countdown reading type", { countdownTo: 1 }],
+    ["weather extra", { weatherExtra: "aqi" }],
+    ["weather extra capitalization", { weatherExtra: "UV" }],
+    ["corner position", { countdownAt: "sidebar" }],
+    ["corner switch type", { weather: "yes" }],
+    ["streak calendar type", { streakCalendar: 7 }],
+  ])("refuses an invalid %s", (_name, patch) => {
+    const input = contents();
+    const before = structuredClone(input);
+    expect(() => performUpdateSettings(input, patch)).toThrow(RefusalError);
+    expect(input).toEqual(before);
+  });
+
+  it("takes a streak calendar id without checking it against the calendars", () => {
+    const { mutated } = performUpdateSettings(contents(), { streakCalendar: "cal-that-left" });
+    expect(mutated.settings.streakCalendar).toBe("cal-that-left");
+  });
+
   it("resolves supported city aliases using the same place table as the app", () => {
     expect(
       performUpdateSettings(contents(), { place: { zone: "Asia/Calcutta" } }).mutated.settings

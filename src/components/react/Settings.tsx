@@ -136,6 +136,17 @@ const TOTALS_LABELS = [
   "Bottom right",
 ];
 const TOTALS_OPTIONS = TOTALS_POSITIONS.map((value, i) => ({ value, label: TOTALS_LABELS[i] }));
+/** What each position already holds, in the words its own row uses. */
+const DIAL_ITEM_NAMES: Record<DialItem, string> = {
+  moon: "Moon",
+  totals: "Totals",
+  dailyNote: "Daily note",
+  countdown: "Countdown",
+  dueTasks: "Due tasks",
+  streak: "Streak",
+  weather: "Weather",
+  lightLeft: "Daylight",
+};
 
 /** The lead times, as the row prints them — in `remindLabel`'s voice, which
  *  is the event editor's too: one number said one way, on both surfaces that
@@ -302,6 +313,19 @@ export default function Settings({
     dailyNote,
     dailyNoteAt,
     dailyNoteFont,
+    countdown,
+    countdownAt,
+    countdownTo,
+    dueTasks,
+    dueTasksAt,
+    streak,
+    streakAt,
+    streakCalendar,
+    weather,
+    weatherAt,
+    weatherExtra,
+    lightLeft,
+    lightLeftAt,
     remind,
     remindLead,
     backupNudge,
@@ -316,17 +340,7 @@ export default function Settings({
   const positionOptions = (item: DialItem) =>
     TOTALS_OPTIONS.map((option) => {
       const owner = dialPositionOwner(settings, option.value, item);
-      return {
-        ...option,
-        occupiedBy:
-          owner === "moon"
-            ? "Moon"
-            : owner === "totals"
-              ? "Totals"
-              : owner === "dailyNote"
-                ? "Daily note"
-                : undefined,
-      };
+      return { ...option, occupiedBy: owner ? DIAL_ITEM_NAMES[owner] : undefined };
     });
   const reducedMotion = useReducedMotion();
   const [feedUrl, setFeedUrl] = useState("");
@@ -990,6 +1004,27 @@ export default function Settings({
                               A Markdown note for the selected day, saved as you type. The icon
                               opens the note; its position is independent of the moon and totals.
                             </InfoEntry>
+                            <InfoEntry name="Countdown">
+                              The wait to the next timed event, or to the next deadline. It counts
+                              to an event's end while that event is running.
+                            </InfoEntry>
+                            <InfoEntry name="Due tasks">
+                              How many tasks are overdue and how many are due today, with the most
+                              urgent one named.
+                            </InfoEntry>
+                            <InfoEntry name="Streak">
+                              Consecutive days with something on one calendar of yours, counted back
+                              from today.
+                            </InfoEntry>
+                            <InfoEntry name="Weather">
+                              The only thing circal fetches from anywhere but your own machine, and
+                              it is off until you switch it on. Your browser asks Open-Meteo about
+                              your place, rounded to two decimals.
+                            </InfoEntry>
+                            <InfoEntry name="Daylight left">
+                              How much daylight the day has left where you are, or when the sun
+                              comes back.
+                            </InfoEntry>
                             <InfoEntry name="Arc names">
                               When an event's name is drawn along its arc.
                             </InfoEntry>
@@ -1106,6 +1141,138 @@ export default function Settings({
                                   ]}
                                 />
                               </>
+                            )}
+                          </div>
+                        </FieldRow>
+                        <FieldRow label="Countdown">
+                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
+                            <Toggle
+                              label="On"
+                              name="Countdown"
+                              checked={countdown}
+                              onChange={(on) => store.setToggle("countdown", on)}
+                            />
+                            {countdown && (
+                              <>
+                                <PositionField
+                                  value={countdownAt}
+                                  onChange={(at) => store.setDialItemAt("countdown", at)}
+                                  options={positionOptions("countdown")}
+                                  label="Where the countdown sits"
+                                />
+                                <Segmented
+                                  value={countdownTo}
+                                  onChange={store.setCountdownTo}
+                                  options={[
+                                    { id: "event" as const, label: "Event" },
+                                    { id: "deadline" as const, label: "Deadline" },
+                                  ]}
+                                />
+                              </>
+                            )}
+                          </div>
+                        </FieldRow>
+                        <FieldRow label="Due tasks">
+                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
+                            <Toggle
+                              label="On"
+                              name="Due tasks"
+                              checked={dueTasks}
+                              onChange={(on) => store.setToggle("dueTasks", on)}
+                            />
+                            {dueTasks && (
+                              <PositionField
+                                value={dueTasksAt}
+                                onChange={(at) => store.setDialItemAt("dueTasks", at)}
+                                options={positionOptions("dueTasks")}
+                                label="Where the due tasks sit"
+                              />
+                            )}
+                          </div>
+                        </FieldRow>
+                        <FieldRow label="Streak">
+                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
+                            <Toggle
+                              label="On"
+                              name="Streak"
+                              checked={streak}
+                              onChange={(on) => store.setToggle("streak", on)}
+                            />
+                            {streak && (
+                              <>
+                                <PositionField
+                                  value={streakAt}
+                                  onChange={(at) => store.setDialItemAt("streak", at)}
+                                  options={positionOptions("streak")}
+                                  label="Where the streak sits"
+                                />
+                                <Select
+                                  value={streakCalendar}
+                                  onChange={store.setStreakCalendar}
+                                  label="Calendar the streak counts"
+                                  className="max-w-full pointer-coarse:min-h-9"
+                                  options={[
+                                    { value: "", label: "No calendar" },
+                                    // A subscription is counted by somebody
+                                    // else; a streak is yours.
+                                    ...calendars
+                                      .filter((c) => !c.feed)
+                                      .map((c) => ({ value: c.id, label: c.name })),
+                                  ]}
+                                />
+                              </>
+                            )}
+                          </div>
+                        </FieldRow>
+                        <FieldRow label="Weather">
+                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
+                            <Toggle
+                              label="On"
+                              name="Weather"
+                              checked={weather}
+                              onChange={(on) => store.setToggle("weather", on)}
+                            />
+                            {weather && (
+                              <>
+                                <PositionField
+                                  value={weatherAt}
+                                  onChange={(at) => store.setDialItemAt("weather", at)}
+                                  options={positionOptions("weather")}
+                                  label="Where the weather sits"
+                                />
+                                <Segmented
+                                  value={weatherExtra}
+                                  onChange={store.setWeatherExtra}
+                                  options={[
+                                    { id: "none" as const, label: "None" },
+                                    { id: "uv" as const, label: "UV" },
+                                    { id: "air" as const, label: "Air" },
+                                  ]}
+                                />
+                              </>
+                            )}
+                            <p className="caption w-full">
+                              {place
+                                ? `While this is on, your browser asks Open-Meteo for the forecast at ${place.label}, rounded to two decimals. Nothing else is sent, and nothing is asked while it is off.`
+                                : "No place is set, so there is nothing to ask about. Choose one under Lightcycle first."}
+                            </p>
+                          </div>
+                        </FieldRow>
+                        <FieldRow label="Daylight left">
+                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
+                            <Toggle
+                              label="On"
+                              name="Daylight left"
+                              checked={lightLeft}
+                              onChange={(on) => store.setToggle("lightLeft", on)}
+                            />
+                            {lightLeft && (
+                              <PositionField
+                                value={lightLeftAt}
+                                onChange={(at) => store.setDialItemAt("lightLeft", at)}
+                                options={positionOptions("lightLeft")}
+                                label="Where the daylight reading sits"
+                              />
                             )}
                           </div>
                         </FieldRow>

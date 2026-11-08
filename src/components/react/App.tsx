@@ -105,6 +105,7 @@ import {
 import { ErrorBoundary } from "./ErrorBoundary";
 import type {
   AmbientMode,
+  DialPlacement,
   EditScope,
   EditorTarget,
   ShellActions,
@@ -121,6 +122,14 @@ import TeachingCard from "./TeachingCard";
 import CommandPalette from "./CommandPalette";
 import Dial, { type DragPreview } from "./Dial";
 import DailyNote from "./DailyNote";
+import {
+  CountdownWidget,
+  DueTasksWidget,
+  LightLeftWidget,
+  StreakWidget,
+  WIDGET_U,
+  WeatherWidget,
+} from "./Widgets";
 import LifeView from "./LifeView";
 import Sidebar, { SIDEBAR_W } from "./Sidebar";
 import { ScopeDialog } from "./ScopePrompt";
@@ -2460,6 +2469,87 @@ function Shell() {
     );
   }, [editedCalendar, channels]);
 
+  /**
+   * What the dial's nine positions place, bar the moon, which the dial draws
+   * itself because its centre placement is sized in the dial's own units.
+   * The shell builds these: it holds the day's events, tasks, calendars and
+   * tick, and placement is all the dial has left to decide.
+   *
+   * Built in `DIAL_ITEMS` order, which is the order a shared position stacks
+   * in.
+   */
+  const dialWidgets: DialPlacement[] = [];
+  if (settings.dailyNote && !inAmbient) {
+    dialWidgets.push({
+      item: "dailyNote",
+      at: settings.dailyNoteAt,
+      node: (
+        <DailyNote
+          day={day}
+          text={dayNotes.find((note) => note.day === dayKey(day))?.text ?? ""}
+          settings={settings}
+          open={dailyNoteActive && !panelBusy}
+          onOpenChange={setDailyNoteOpen}
+        />
+      ),
+    });
+  }
+  if (settings.countdown) {
+    dialWidgets.push({
+      item: "countdown",
+      at: settings.countdownAt,
+      node: (
+        <CountdownWidget
+          events={visible}
+          calendars={calendars}
+          tasks={tasks}
+          now={now}
+          clock={settings.clock}
+          to={settings.countdownTo}
+          u={WIDGET_U}
+        />
+      ),
+    });
+  }
+  if (settings.dueTasks) {
+    dialWidgets.push({
+      item: "dueTasks",
+      at: settings.dueTasksAt,
+      node: <DueTasksWidget tasks={tasks} now={now} u={WIDGET_U} />,
+    });
+  }
+  if (settings.streak) {
+    dialWidgets.push({
+      item: "streak",
+      at: settings.streakAt,
+      node: (
+        <StreakWidget
+          events={visible}
+          calendars={calendars}
+          calendarId={settings.streakCalendar}
+          today={now}
+          u={WIDGET_U}
+        />
+      ),
+    });
+  }
+  if (settings.weather) {
+    dialWidgets.push({
+      item: "weather",
+      at: settings.weatherAt,
+      node: <WeatherWidget settings={settings} u={WIDGET_U} />,
+    });
+  }
+  if (settings.lightLeft) {
+    dialWidgets.push({
+      item: "lightLeft",
+      at: settings.lightLeftAt,
+      node: (
+        <LightLeftWidget now={now} place={settings.place} clock={settings.clock} u={WIDGET_U} />
+      ),
+    });
+  }
+
   return (
     <div
       className={cn(
@@ -2548,17 +2638,7 @@ function Shell() {
                     occurrences={agenda.all}
                     calendars={calendars}
                     settings={settings}
-                    dailyNote={
-                      settings.dailyNote && !inAmbient ? (
-                        <DailyNote
-                          day={day}
-                          text={dayNotes.find((note) => note.day === dayKey(day))?.text ?? ""}
-                          settings={settings}
-                          open={dailyNoteActive && !panelBusy}
-                          onOpenChange={setDailyNoteOpen}
-                        />
-                      ) : null
-                    }
+                    widgets={dialWidgets}
                     zonePlace={zonePlace}
                     pending={pending}
                     slots={slots}

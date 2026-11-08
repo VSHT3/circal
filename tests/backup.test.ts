@@ -105,6 +105,69 @@ it.each([undefined, null, "unknown", "Libron", 1, {}])(
   },
 );
 
+describe("corner widgets in a backup", () => {
+  const corners = [
+    { item: "countdown", at: "countdownAt", tile: "top-left" },
+    { item: "dueTasks", at: "dueTasksAt", tile: "left" },
+    { item: "streak", at: "streakAt", tile: "right" },
+    { item: "weather", at: "weatherAt", tile: "top-right" },
+    { item: "lightLeft", at: "lightLeftAt", tile: "top" },
+  ] as const;
+
+  it.each(corners)("reads a file with no $item as off at $tile", ({ item, at: field, tile }) => {
+    const settings = readSettings({});
+    expect(settings[item]).toBe(false);
+    expect(settings[field]).toBe(tile);
+  });
+
+  it.each(corners)("keeps an explicit $item switch and its tile", ({ item, at: field }) => {
+    const settings = readSettings({ [item]: true, [field]: "bottom" });
+    expect(settings[item]).toBe(true);
+    expect(settings[field]).toBe("bottom");
+  });
+
+  it.each(corners)("reads anything but true as $item off", ({ item }) => {
+    for (const stored of ["true", 1, null, {}]) {
+      expect.soft(readSettings({ [item]: stored })[item]).toBe(false);
+    }
+  });
+
+  it.each(corners)("pins an unreadable $at to $tile", ({ at: field, tile }) => {
+    for (const stored of [undefined, null, "sidebar", "corner", 7, {}]) {
+      expect.soft(readSettings({ [field]: stored })[field]).toBe(tile);
+    }
+  });
+
+  it.each(["event", "deadline"] as const)("reads the %s countdown reading", (countdownTo) => {
+    expect(readSettings({ countdownTo }).countdownTo).toBe(countdownTo);
+  });
+
+  it.each([undefined, null, "Event", "task", 1, {}])(
+    "defaults the invalid countdown reading %j to the next event",
+    (countdownTo) => {
+      expect(readSettings({ countdownTo }).countdownTo).toBe("event");
+    },
+  );
+
+  it.each(["none", "uv", "air"] as const)("reads the %s weather extra", (weatherExtra) => {
+    expect(readSettings({ weatherExtra }).weatherExtra).toBe(weatherExtra);
+  });
+
+  it.each([undefined, null, "UV", "aqi", 1, {}])(
+    "defaults the invalid weather extra %j to none",
+    (weatherExtra) => {
+      expect(readSettings({ weatherExtra }).weatherExtra).toBe("none");
+    },
+  );
+
+  it("keeps a streak calendar id and drops anything that is not one", () => {
+    expect(readSettings({ streakCalendar: "cal-gym" }).streakCalendar).toBe("cal-gym");
+    for (const stored of [undefined, null, 7, {}]) {
+      expect.soft(readSettings({ streakCalendar: stored }).streakCalendar).toBe("");
+    }
+  });
+});
+
 /* ---------------------------------- readEvent --------------------------- */
 
 describe("readEvent — rejects", () => {
@@ -909,6 +972,34 @@ describe("importBackup", () => {
     );
     expect(store.snapshot().settings).toMatchObject({ dailyNote: false, dailyNoteAt: "top-left" });
     expect(JSON.parse(storage.getItem("circal.v1")!).dayNotes).toEqual(store.snapshot().dayNotes);
+  });
+
+  it("exports and restores the corner widgets whole", async () => {
+    const save = vi.fn(async (_filename: string, _body: string) => true);
+    vi.stubGlobal("window", { __circalSave: save });
+    const { backup, store } = await load();
+    store.setToggle("weather", true);
+    store.setWeatherExtra("air");
+    store.setToggle("streak", true);
+    store.setStreakCalendar("cal-gym");
+    store.setCountdownTo("deadline");
+    const settings = store.snapshot().settings;
+    await backup.exportBackup(store.snapshot());
+    const text = save.mock.calls[0][1];
+    store.setToggle("weather", false);
+    store.setWeatherExtra("none");
+    store.setStreakCalendar("");
+    store.setCountdownTo("event");
+    backup.importBackup(text);
+    expect(store.snapshot().settings).toMatchObject({
+      weather: true,
+      weatherAt: settings.weatherAt,
+      weatherExtra: "air",
+      streak: true,
+      streakAt: settings.streakAt,
+      streakCalendar: "cal-gym",
+      countdownTo: "deadline",
+    });
   });
 
   it.each(DAILY_NOTE_FONTS)("exports and restores daily-note font %s", async (font) => {

@@ -19,8 +19,11 @@ import {
   DEFAULT_SETTINGS,
   markBackedUp,
   newId,
+  readCountdownTo,
   readDailyNoteFont,
+  readDialPosition,
   readMoonDetail,
+  readWeatherExtra,
   store,
   type Settings,
   type Snapshot,
@@ -328,6 +331,25 @@ export function readSettings(value: unknown): Settings {
       ? value.dailyNoteAt
       : DEFAULT_SETTINGS.dailyNoteAt) as Settings["dailyNoteAt"],
     dailyNoteFont: readDailyNoteFont(value.dailyNoteFont),
+    // The five corners, read as off unless the file says otherwise: a backup
+    // written before they existed came from a build that had no corner to
+    // turn off, so absence is not a choice to preserve.
+    countdown: value.countdown === true,
+    countdownAt: readDialPosition(value.countdownAt, DEFAULT_SETTINGS.countdownAt),
+    countdownTo: readCountdownTo(value.countdownTo),
+    dueTasks: value.dueTasks === true,
+    dueTasksAt: readDialPosition(value.dueTasksAt, DEFAULT_SETTINGS.dueTasksAt),
+    streak: value.streak === true,
+    streakAt: readDialPosition(value.streakAt, DEFAULT_SETTINGS.streakAt),
+    // An id, deliberately not checked against the backup's own calendars —
+    // `defaultCalendar`'s reason, and the widget counts nothing for an id
+    // nothing answers.
+    streakCalendar: typeof value.streakCalendar === "string" ? value.streakCalendar : "",
+    weather: value.weather === true,
+    weatherAt: readDialPosition(value.weatherAt, DEFAULT_SETTINGS.weatherAt),
+    weatherExtra: readWeatherExtra(value.weatherExtra),
+    lightLeft: value.lightLeft === true,
+    lightLeftAt: readDialPosition(value.lightLeftAt, DEFAULT_SETTINGS.lightLeftAt),
     remind: value.remind === true,
     remindLead:
       typeof value.remindLead === "number" ? value.remindLead : DEFAULT_SETTINGS.remindLead,

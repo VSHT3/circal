@@ -80,6 +80,8 @@ import { DEFAULT_THEME, isThemeName, type ThemeName } from "./theme";
 import { clearedStamps, countStamped, keptEvents, movedEvents } from "./travel";
 import type { PickedPlace } from "./places";
 import { dayNoteId, isDayNoteDay, readDayNotes, type DailyNote } from "./dayNotes";
+import { COUNTDOWN_TARGETS, readCountdownTo, type CountdownTo } from "./widgets";
+import { WEATHER_EXTRAS, readWeatherExtra, type WeatherExtra } from "./weather";
 
 const KEY = "circal.v1";
 
@@ -180,8 +182,34 @@ export function readDailyNoteFont(value: unknown): DailyNoteFont {
     : DEFAULT_SETTINGS.dailyNoteFont;
 }
 
-const DIAL_ITEMS = ["moon", "totals", "dailyNote"] as const;
+/* The two corner vocabularies live with the modules that read them —
+ * `widgets.ts` for what the countdown counts to, `weather.ts` for the second
+ * number beside the temperature — and are named here too so every settings
+ * vocabulary is still one import away from the panel. */
+export { COUNTDOWN_TARGETS, readCountdownTo, WEATHER_EXTRAS, readWeatherExtra };
+export type { CountdownTo, WeatherExtra };
+
+/** Everything that can take one of the nine tiles. Order is the order a
+ *  collision is repaired in, oldest item first, so an install that already
+ *  reads the moon bottom-right keeps reading it there. */
+export const DIAL_ITEMS = [
+  "moon",
+  "totals",
+  "dailyNote",
+  "countdown",
+  "dueTasks",
+  "streak",
+  "weather",
+  "lightLeft",
+] as const;
 export type DialItem = (typeof DIAL_ITEMS)[number];
+
+/** The one reading of a stored tile, shared by every item that can take one:
+ *  eight switches spelling the same `includes` check eight times is eight
+ *  chances for them to disagree about what a tile is. */
+export function readDialPosition(value: unknown, fallback: TotalsPosition): TotalsPosition {
+  return TOTALS_POSITIONS.includes(value as TotalsPosition) ? (value as TotalsPosition) : fallback;
+}
 
 export function dialPositionOwner(
   settings: Settings,
@@ -396,6 +424,41 @@ export interface Settings {
   dailyNote: boolean;
   dailyNoteAt: TotalsPosition;
   dailyNoteFont: DailyNoteFont;
+  /**
+   * The five corner widgets, each a switch and a tile of its own. All five
+   * default off: the dial answers the day by drawing it, and a corner that
+   * arrives unasked is one more thing between the user and that drawing.
+   */
+  countdown: boolean;
+  countdownAt: TotalsPosition;
+  /** Whether the countdown reads the next occurrence or the next deadline. */
+  countdownTo: CountdownTo;
+  dueTasks: boolean;
+  dueTasksAt: TotalsPosition;
+  streak: boolean;
+  streakAt: TotalsPosition;
+  /**
+   * The calendar the streak counts days on, by id, or `""` for none chosen
+   * yet. An id rather than an index and resolved at the moment of use, for
+   * `defaultCalendar`'s own reason: another tab can remove the calendar, and
+   * a setting that rewrote itself to the survivor would be a habit the user
+   * never named.
+   */
+  streakCalendar: string;
+  /**
+   * The weather corner. Off, and it is the only default here that is a
+   * promise rather than a preference: switching it on is the one thing in
+   * circal that makes a request to somebody else's server, so it is asked
+   * for out loud or it does not happen.
+   */
+  weather: boolean;
+  weatherAt: TotalsPosition;
+  /** A second number beside the temperature, or none. `air` costs a second
+   *  request, so it is a choice rather than a default. */
+  weatherExtra: WeatherExtra;
+  /** How much daylight is left, or how long until it returns. */
+  lightLeft: boolean;
+  lightLeftAt: TotalsPosition;
   /**
    * Notifications for what is about to start, while this tab is open.
    *
@@ -618,6 +681,26 @@ export const DEFAULT_SETTINGS: Settings = {
   dailyNote: true,
   dailyNoteAt: "bottom-left",
   dailyNoteFont: "default",
+  // The five corners, all off: each is an answer to a question the dial was
+  // not asked. Their positions are what they take once somebody switches one
+  // on: the four corners and two sides first, which a landscape dial never
+  // reaches, and the top edge (which it does) last.
+  countdown: false,
+  countdownAt: "top-left",
+  countdownTo: "event",
+  dueTasks: false,
+  dueTasksAt: "left",
+  streak: false,
+  streakAt: "right",
+  // No calendar until one is picked; the corner says so rather than guessing
+  // which habit was meant.
+  streakCalendar: "",
+  // Off, and the one switch here that leaves this machine when it is on.
+  weather: false,
+  weatherAt: "top-right",
+  weatherExtra: "none",
+  lightLeft: false,
+  lightLeftAt: "top",
   // Off, and it is the one default here that is a promise rather than a
   // preference: nothing in circal has ever interrupted anybody, and the first
   // thing that can must be switched on deliberately.
@@ -926,21 +1009,36 @@ export function sane(settings: Settings): Settings {
       typeof settings.yearQuote === "string"
         ? settings.yearQuote.trim().slice(0, YEAR_QUOTE_MAX)
         : DEFAULT_SETTINGS.yearQuote,
-    totalsAt: TOTALS_POSITIONS.includes(settings.totalsAt)
-      ? settings.totalsAt
-      : DEFAULT_SETTINGS.totalsAt,
+    totalsAt: readDialPosition(settings.totalsAt, DEFAULT_SETTINGS.totalsAt),
     moonAt:
       settings.moonAt === "sidebar" || TOTALS_POSITIONS.includes(settings.moonAt)
         ? settings.moonAt
         : DEFAULT_SETTINGS.moonAt,
     moonDetail: readMoonDetail(settings.moonDetail),
-    dailyNoteAt: TOTALS_POSITIONS.includes(settings.dailyNoteAt)
-      ? settings.dailyNoteAt
-      : DEFAULT_SETTINGS.dailyNoteAt,
+    dailyNoteAt: readDialPosition(settings.dailyNoteAt, DEFAULT_SETTINGS.dailyNoteAt),
     dailyNote:
       typeof settings.dailyNote === "boolean" ? settings.dailyNote : DEFAULT_SETTINGS.dailyNote,
     dailyNoteFont: readDailyNoteFont(settings.dailyNoteFont),
     moon: typeof settings.moon === "boolean" ? settings.moon : DEFAULT_SETTINGS.moon,
+    // The five corners. Each switch defaults off, so an unreadable value is
+    // read as off rather than as the default-on reading the older switches
+    // take: nothing here existed to be turned off by a build that predates it.
+    countdown: settings.countdown === true,
+    countdownAt: readDialPosition(settings.countdownAt, DEFAULT_SETTINGS.countdownAt),
+    countdownTo: readCountdownTo(settings.countdownTo),
+    dueTasks: settings.dueTasks === true,
+    dueTasksAt: readDialPosition(settings.dueTasksAt, DEFAULT_SETTINGS.dueTasksAt),
+    streak: settings.streak === true,
+    streakAt: readDialPosition(settings.streakAt, DEFAULT_SETTINGS.streakAt),
+    // Not checked against the calendars, for `defaultCalendar`'s reason: this
+    // runs on load and the list can change in another tab a second later. The
+    // widget resolves the id when it draws, and an unknown one counts nothing.
+    streakCalendar: typeof settings.streakCalendar === "string" ? settings.streakCalendar : "",
+    weather: settings.weather === true,
+    weatherAt: readDialPosition(settings.weatherAt, DEFAULT_SETTINGS.weatherAt),
+    weatherExtra: readWeatherExtra(settings.weatherExtra),
+    lightLeft: settings.lightLeft === true,
+    lightLeftAt: readDialPosition(settings.lightLeftAt, DEFAULT_SETTINGS.lightLeftAt),
     arcLabels: ARC_LABEL_MODES.includes(settings.arcLabels)
       ? settings.arcLabels
       : DEFAULT_SETTINGS.arcLabels,
@@ -2283,6 +2381,35 @@ export const store = {
     );
   },
 
+  /**
+   * Where a dial item sits, for every item but the moon — which keeps its own
+   * setter because the sidebar is a placement only it has. Refuses an occupied
+   * tile exactly as `setTotalsAt` does: two things in one corner is one of
+   * them invisible, and the panel already says which tile is taken.
+   */
+  setDialItemAt(item: Exclude<DialItem, "moon">, at: TotalsPosition) {
+    const base = fresh();
+    if (base.settings[item] && dialPositionOwner(base.settings, at, item)) return;
+    commit(withSettings(base, sane({ ...base.settings, [`${item}At`]: at })), false);
+  },
+
+  setCountdownTo(to: CountdownTo) {
+    const base = fresh();
+    commit(withSettings(base, { ...base.settings, countdownTo: readCountdownTo(to) }), false);
+  },
+
+  /** The calendar the streak counts on. Stored unchecked, like
+   *  `defaultCalendar`: the widget resolves it when it draws. */
+  setStreakCalendar(id: string) {
+    const base = fresh();
+    commit(withSettings(base, sane({ ...base.settings, streakCalendar: id })), false);
+  },
+
+  setWeatherExtra(extra: WeatherExtra) {
+    const base = fresh();
+    commit(withSettings(base, { ...base.settings, weatherExtra: readWeatherExtra(extra) }), false);
+  },
+
   setArcLabels(arcLabels: ArcLabelMode) {
     const base = fresh();
     commit(withSettings(base, { ...base.settings, arcLabels }), false);
@@ -2508,14 +2635,20 @@ export const store = {
    * Every boolean setting, each its own switch. Derived from `Settings`
    * rather than listed: the list was already six names long, and a seventh
    * switch should not be able to exist without a way to set it.
+   *
+   * A dial item switched on takes a free tile rather than the one it
+   * remembers, whichever item it is: the remembered tile may belong to
+   * something else by now, and a corner drawn under another corner is a
+   * widget the user switched on and cannot see.
    */
   setToggle(key: BooleanSetting, on: boolean) {
     const base = fresh();
     const settings = { ...base.settings, [key]: on };
-    if (on && (key === "totals" || key === "moon" || key === "dailyNote")) {
-      const position = settings[`${key}At`];
+    const item = DIAL_ITEMS.find((candidate) => candidate === key);
+    if (on && item) {
+      const position = settings[`${item}At`];
       if (position !== "sidebar") {
-        settings[`${key}At`] = availableDialPosition(settings, key, position);
+        settings[`${item}At`] = availableDialPosition(settings, item, position);
       }
     }
     commit(withSettings(base, settings), false);
