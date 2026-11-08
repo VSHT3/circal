@@ -24,7 +24,7 @@ A one-time teaching card follows the intro, with the palette shortcut, four view
 event and task gestures. Dismiss it with **Start using circal** or Escape. Its dismissal
 stays on this device, independent of calendar backups and sync.
 
-**Settings → Data → Save face** saves the selected day or year as SVG or a 1600-pixel
+**Settings → Data → Images** saves the selected day or year as SVG or a 1600-pixel
 PNG. It includes the visible event details and readout, uses the selected theme and
 clock, and creates the image locally without uploading it.
 
@@ -41,7 +41,7 @@ Same geometry either way: an event's arc is the same length on both faces, and
 switching is a 180° rotation and a relabel. The setting also picks how every
 time in the app is written — `1:15 PM` or `13:15`.
 
-**Settings → Face → Dial → Join adjacent events** connects events that meet exactly
+**Settings → Appearance → Face → Join adjacent events** connects events that meet exactly
 on the same lane, with a thin separator between them. It is off by default. Each
 event keeps its own label and editing controls; gaps and overlaps stay separate.
 
@@ -76,8 +76,8 @@ An event can carry its own, from the editor's **Mark** row, and then it rides
 along the arc in front of the name. Colour and mark are two channels read
 separately — the mark says what kind of thing this is, the colour still says
 whose day it belongs to — so an event can take a glyph and keep its own hue.
-An event with no mark of its own shows nothing by default; **Settings → Event
-marks → Inherit** makes it borrow its calendar's instead, which is worth
+An event with no mark of its own shows nothing by default; **Settings →
+Appearance → Inherit event marks** makes it borrow its calendar's instead, which is worth
 turning on if you keep one calendar per kind of thing and not otherwise.
 
 On a short arc the mark is dropped and the name kept: two more letters of a
@@ -147,7 +147,7 @@ calendar apps do not display. Subscriptions do not import tasks.
 
 ## Reminders
 
-Off until you ask for them, in **Settings** → **Reminders**: a notification
+Off until you ask for them, in **Settings** → **Events** → **Reminders**: a notification
 when something starts, or up to an hour before it. Tasks are included, all-day
 events are not — "ten minutes before midnight" is not what an all-day event
 means — and a task already ticked off says nothing.
@@ -274,9 +274,9 @@ four moods and picks between them itself:
 and how much of it is still free. Booked counts the whole revolution — a six
 o'clock run is time spent — while free counts only the hours you would book in,
 because nobody reads "nineteen hours free" as an offer. Those hours are yours
-to set, in **Settings → Day → Hours**; the palette's free-slot search reads the
-same pair, so both mean the same thing by "free". The nine-cell picker
-beside the switch says where it sits: under the list, or in any corner or edge
+to set, in **Settings → Events → Day**; the palette's free-slot search reads the
+same pair, so both mean the same thing by "free". The nine-tile picker on
+**Settings → Dial** says where it sits: under the list, or in any corner or edge
 of the window, which on anything wider than it is tall is black the circle
 never reaches.
 
@@ -311,9 +311,10 @@ exactly as it was: the elapsed day as a ramp of light around the rim.
 
 ## The moon
 
-The moon starts at the bottom right of the dial. In **Settings → Face → Dial → Moon**,
-keep that position, choose another cell in the nine-position grid, or move it to the
-sidebar. Existing saved choices are preserved. The moon reads your selected day, so
+The moon starts at the bottom right of the dial. On **Settings → Dial**, press its
+tile to move it to another of the nine places, or take it off the dial. The sidebar
+can carry one too, under **Settings → Sidebar**, and the two are independent: either
+can be on without the other. Existing saved choices are preserved. The moon reads your selected day, so
 stepping through a week walks it through its phases.
 
 It draws the astronomy, in the app's own black and white, and it draws only the
@@ -342,9 +343,10 @@ the grip also accepts arrow keys. The card stays within the window on smaller sc
 Clicking empty space in the card starts a new body paragraph.
 The note does not trap focus or block the calendar. Left/right keys change days
 outside the editor; inside it they move the caret. Cmd/Ctrl-click opens a note link.
-Use **Settings → Face → Dial → Daily note** to choose its font and position or hide the icon.
-Occupied tiles are dimmed and unavailable. The moon starts at bottom-right and the
-note icon at bottom-left; switching an item off frees its tile.
+Use **Settings → Dial** to place the note icon, and the Options card there for its
+font. Each of the nine places holds one reading: putting something on a place that is
+taken switches off what was there. The moon starts at bottom-right and the
+note icon at bottom-left; removing an item frees its place.
 
 Each date has its own note. Notes travel in JSON backups and through mirror or encrypted
 cloud sync, not ICS exports. An assistant can read, replace or clear a dated note using
@@ -355,9 +357,9 @@ credentials or travel bookkeeping.
 ## Five more readings on the face
 
 Beside the moon, the daily note and the totals line, the dial can carry five
-optional readings. Each is off until you switch it on in
-**Settings → Face → Dial**, and each takes one of the same nine tiles, so a
-tile another reading already holds is dimmed.
+optional readings. Each is off until you place it on **Settings → Dial**, and
+each takes one of the same nine places, so a place another reading already holds
+passes to the new one.
 
 - **Countdown.** The wait to the next thing, as `in 45m` or `in 3d 4h`, with
   its name and its time. Set it to count to the next timed event or to the
@@ -419,7 +421,7 @@ Subscriptions stay put. **Drag from an empty stretch across rings** and you
 get one all-day event across those days. The readout names the range or the
 new time as you go, and `esc` abandons the drag.
 
-Which day the week starts on is yours: **Settings → Week**, Monday, Sunday or
+Which day the week starts on is yours: **Settings → Views**, Monday, Sunday or
 Saturday. It is one setting for a reason: the rings, the sidebar's mini-month
 and the life grid's columns are all built out of real weeks, so they move
 together and cannot end up disagreeing.
@@ -506,7 +508,7 @@ the dial; drag across it and you are picking a hundred days at fifteen pixels
 each instead of at four. It hangs in whichever half of the screen your pointer
 is not in, waits a moment before appearing so that crossing the grid on the
 way somewhere else does not summon it, and goes when you stop pointing.
-**Settings → Life → Loupe** turns it off.
+**Settings → Views → Loupe** turns it off.
 
 It is one tab stop too, the same way the year ring is. Tab to the field and
 the arrows move a cursor across it — a day at a time, a week with up/down, a
@@ -596,7 +598,7 @@ With **reduce motion** set, none of it moves.
 ## Three greyscales
 
 Chrome is greyscale by rule — colour belongs to events — but _which_
-greyscale is yours: **Settings → Face → Theme** offers **Midnight** (the
+greyscale is yours: **Settings → Appearance → Theme** offers **Midnight** (the
 true-black original), **Ember** (the same instrument on a warm dark ground)
 and **Paper** (ink on a light page, where the elapsed ring darkens the way
 ink accumulates rather than brightening). Three named presets, never a
@@ -633,7 +635,7 @@ taking your calendar with it.
 
 ## The mirror, and an AI that can read it
 
-Optional, off, and in **Settings** → **Mirror**. Connect a file and circal
+Optional, off, and in **Settings** → **Data** → **Sync**. Connect a file and circal
 keeps a live `.json` copy of the whole store in it — the same format
 **Backup** writes, so the two are interchangeable. That is a backup which
 survives "Clear site data" without anybody remembering to take it.
@@ -683,7 +685,7 @@ you to sign in to anything.
 
 ## The cloud copy
 
-Optional, off, and in **Settings** → **Cloud**. It holds one copy of the whole
+Optional, off, and in **Settings** → **Data** → **Sync**. It holds one copy of the whole
 store on a server, so a second machine signed in to the same account opens the
 calendar you left on the first one. It is the same document the mirror file
 carries, in the same format: the only thing that changes is where the copy

@@ -10,29 +10,50 @@
  * `ShellActions`: the shell has no view state to update for any of them, and
  * five more members on that object would only be a longer way to say `store`.
  *
- * The card is a near-full-screen overlay rather than a 420px column because
- * this panel only grows: a single vertical scroll makes every setting added
- * after the first screenful less discoverable than the one before it. The
- * groups flow into balanced columns (`columns-[320px]`, each `Section` a
- * whole card), so growth spends the width first and the scroll last.
+ * Every row in here is a `SettingRow` — a name, one line saying what it does,
+ * and the control at the end of the line — and the rows are *data*, one
+ * `Row` per setting under a `Card` under a page. That is what makes the
+ * search field at the top possible: one pass over the same list the pages
+ * render, so a reader who knows the word but not the page still finds it.
  * ------------------------------------------------------------------ */
 
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   ArrowLeft,
   ArrowUpRight,
   CalendarPlus,
-  Clock,
+  Check,
+  CloudSun,
+  Contrast,
   Download,
+  Flame,
+  Gauge,
   HardDrive,
   Info,
   KeyRound,
   LayoutGrid,
   Link2,
+  ListChecks,
   Mail,
+  Moon as MoonIcon,
+  NotebookPen,
+  Orbit,
+  PanelLeft,
+  Plus,
   RefreshCw,
   RotateCcw,
+  Search,
+  Sunset,
+  Timer,
   Trash2,
   Unlink2,
   Upload,
@@ -55,15 +76,18 @@ import { REMIND_LEADS, remindLabel } from "@/lib/remind";
 import {
   AMBIENT_DELAYS,
   BACKUP_INTERVALS,
+  DIAL_ITEMS,
   LIFE_EXPECTANCY_RANGE,
   TOTALS_POSITIONS,
   YEAR_QUOTE_MAX,
   defaultCalendarId,
-  availableDialPosition,
   dialPositionOwner,
-  type DialItem,
   hostLabel,
   store,
+  useLastBackup,
+  type DialItem,
+  type Settings as SettingsValue,
+  type TotalsPosition,
 } from "@/lib/store";
 import { PLACE_OPTIONS, placeForZone } from "@/lib/places";
 import { countStamped, stampedPlaces } from "@/lib/travel";
@@ -86,17 +110,18 @@ import type { Calendar } from "@/lib/events";
 import { useFocusTrap } from "@/components/react/hooks";
 import type { SettingsPanelProps } from "@/components/react/types";
 import {
+  Button,
   DateField,
-  FieldRow,
+  DialTile,
   IconButton,
   Kbd,
   NumberField,
-  PositionField,
   Segmented,
   Select,
+  SettingRow,
+  Switch,
   TextField,
   TimeField,
-  Toggle,
 } from "@/components/react/ui/primitives";
 import { CalendarMark } from "@/components/react/ui/icons";
 import SaveFace from "@/components/react/SaveFace";
@@ -123,20 +148,23 @@ const AMBIENT_OPTIONS = AMBIENT_DELAYS.map((minutes) => ({
   label: minutes === 0 ? "Never" : minutes === 60 ? "After 1 hour" : `After ${minutes} min`,
 }));
 
-/** Shared dial positions, row-major, named for readers who cannot see the cells. */
-const TOTALS_LABELS = [
-  "Top left",
-  "Top",
-  "Top right",
-  "Left",
-  "Centre",
-  "Right",
-  "Bottom left",
-  "Bottom",
-  "Bottom right",
-];
-const TOTALS_OPTIONS = TOTALS_POSITIONS.map((value, i) => ({ value, label: TOTALS_LABELS[i] }));
-/** What each position already holds, in the words its own row uses. */
+/** The nine places, named for readers who cannot see the cells, and for the
+ *  menu that says where an item is now. */
+const POSITION_NAMES: Record<TotalsPosition, string> = {
+  "top-left": "Top left",
+  top: "Top",
+  "top-right": "Top right",
+  left: "Left",
+  center: "Centre",
+  right: "Right",
+  "bottom-left": "Bottom left",
+  bottom: "Bottom",
+  "bottom-right": "Bottom right",
+};
+
+/** What each dial item is called, the one place a dial item's printed word
+ *  lives — the tile it stands on, the menu that moves it, and the options
+ *  under the grid all read it. */
 const DIAL_ITEM_NAMES: Record<DialItem, string> = {
   moon: "Moon",
   totals: "Totals",
@@ -146,6 +174,18 @@ const DIAL_ITEM_NAMES: Record<DialItem, string> = {
   streak: "Streak",
   weather: "Weather",
   lightLeft: "Daylight",
+};
+
+/** One glyph per item, so a tile is readable before its word is. */
+const DIAL_ITEM_ICONS: Record<DialItem, typeof MoonIcon> = {
+  moon: MoonIcon,
+  totals: Gauge,
+  dailyNote: NotebookPen,
+  countdown: Timer,
+  dueTasks: ListChecks,
+  streak: Flame,
+  weather: CloudSun,
+  lightLeft: Sunset,
 };
 
 /** The lead times, as the row prints them — in `remindLabel`'s voice, which
@@ -204,27 +244,67 @@ interface SignIn {
   passphrase: string;
 }
 
-/** A group of rows under one word, as a card. The titles are the panel's
- *  only orientation, and a card is what lets the group be moved into a
- *  column without its rows coming apart from their heading — `break-inside`
- *  keeps it whole. Brighter than a `FieldRow` label on purpose: a section
- *  names the rows, so it cannot sit at their weight. */
-function Section({
+/** Which transport is holding the one live copy, as the card's own choice. */
+type Copy = "cloud" | "file" | "off";
+
+/**
+ * One setting, as data. `control` is what sits at the end of the line;
+ * `children` is for the few things that are not a control — a list of
+ * subscriptions, a sign-in flow, the dial's picker — and spans the row.
+ *
+ * `keywords` is what the search field matches beyond the printed words: a
+ * reader looking for "timezone" should find the second ring whether or not
+ * the row happens to say the word.
+ */
+interface Row {
+  label: string;
+  description?: ReactNode;
+  keywords?: string;
+  control?: ReactNode;
+  children?: ReactNode;
+  danger?: boolean;
+}
+
+interface CardDef {
+  title: string;
+  info?: ReactNode;
+  rows: Row[];
+}
+
+interface PageDef {
+  id: TabId;
+  label: string;
+  icon: typeof Info;
+  cards: CardDef[];
+}
+
+/** What the info dialog is showing: a card's word and its prose. */
+interface InfoText {
+  title: string;
+  body: ReactNode;
+}
+
+/** A group of rows under one word, as a card. The titles are the panel's only
+ *  orientation, and they are the one place `.label`'s uppercase mono voice is
+ *  still spoken: a row names itself in sentence case, a section names the
+ *  rows. */
+function Card({
   title,
   info,
   onInfo,
-  children,
+  rows,
 }: {
   title: string;
   /** The card's explanation, shown in the info dialog behind the header's
-   *  "i". Prose lives there so the rows themselves stay controls plus a line
-   *  of status; warnings that belong to a *decision* stay on the row. */
+   *  "i". Prose lives there so the rows themselves stay a control plus one
+   *  line; warnings that belong to a *decision* stay on the row. */
   info?: ReactNode;
   onInfo?: (next: InfoText) => void;
-  children: ReactNode;
+  rows: Row[];
 }) {
+  if (rows.length === 0) return null;
   return (
-    <section className="mb-3 break-inside-avoid overflow-hidden rounded-[12px] border border-hairline">
+    <section className="mb-3 overflow-hidden rounded-[12px] border border-hairline">
       <div className="flex min-h-[35px] items-center justify-between border-b border-hairline pr-1 pl-3.5">
         <h3 className="label text-ink-2">{title}</h3>
         {info && onInfo && (
@@ -233,15 +313,20 @@ function Section({
           </IconButton>
         )}
       </div>
-      {children}
+      {rows.map((row, i) => (
+        <SettingRow
+          key={row.label}
+          label={row.label}
+          description={row.description}
+          control={row.control}
+          danger={row.danger}
+          last={i === rows.length - 1}
+        >
+          {row.children}
+        </SettingRow>
+      ))}
     </section>
   );
-}
-
-/** What the info dialog is showing: a section's word and its prose. */
-interface InfoText {
-  title: string;
-  body: ReactNode;
 }
 
 /** One named explanation inside the info dialog: the row's word, then its
@@ -255,14 +340,299 @@ function InfoEntry({ name, children }: { name: string; children: ReactNode }) {
   );
 }
 
-/** The panel's map: five places a setting can be found, instead of one wall
- *  of cards. Mirror and cloud stay beside Backup under Data because their
- *  captions reference each other; "one live copy at a time" has to be
- *  readable from both sides. */
+/** Which corner of the screen a free tile stands for, as the arrow that
+ *  points at it. The centre is the one that is not a direction. */
+const POSITION_ARROWS: Record<TotalsPosition, string> = {
+  "top-left": "↖",
+  top: "↑",
+  "top-right": "↗",
+  left: "←",
+  center: "•",
+  right: "→",
+  "bottom-left": "↙",
+  bottom: "↓",
+  "bottom-right": "↘",
+};
+
+/**
+ * The dial, as the dial: one 3×3 grid shaped like the stage, each tile
+ * printing what stands on it. It replaces eight rows of switch-plus-grid,
+ * which asked the same question eight times and answered it in eight places
+ * that could disagree about which tile was free.
+ *
+ * A tile is a menu, not a target: the reader picks a place and is then asked
+ * what goes there, so placing, moving and removing are one gesture with one
+ * commit behind it (`store.placeDialItem`).
+ *
+ * A free tile says which corner of the screen it is, in `ink-4` — decorative
+ * weight, since it is nine answers to a question nobody asked yet — and the
+ * arrow becomes a `+` under the pointer.
+ *
+ * The sidebar is not here: it is not a place on the stage, and a tenth tile
+ * beside nine read as part of the grid. It lives on the moon's own row, the
+ * one reading it belongs to.
+ */
+function DialPicker({ settings }: { settings: SettingsValue }) {
+  /** The open menu carries the tile it belongs to, taken from the click that
+   *  opened it: the menu is positioned against that box and focus goes back
+   *  to it, and an element read out of a ref during render is a value React
+   *  never told us had changed. */
+  const [open, setOpen] = useState<{ slot: TotalsPosition; anchor: HTMLButtonElement } | null>(
+    null,
+  );
+
+  /** Focus goes back to the tile the menu belongs to: it is the thing the
+   *  reader was pointing at, and the menu is gone. */
+  function close() {
+    open?.anchor.focus();
+    setOpen(null);
+  }
+
+  function place(item: DialItem, at: TotalsPosition | null) {
+    store.placeDialItem(item, at);
+    close();
+  }
+
+  return (
+    <div className="grid grid-cols-3 gap-1.5">
+      {TOTALS_POSITIONS.map((slot) => {
+        const occupant = dialPositionOwner(settings, slot);
+        const Icon = occupant ? DIAL_ITEM_ICONS[occupant] : null;
+        const name = POSITION_NAMES[slot];
+        return (
+          <DialTile
+            key={slot}
+            filled={Boolean(occupant)}
+            open={open?.slot === slot}
+            aria-haspopup="menu"
+            aria-expanded={open?.slot === slot}
+            aria-label={occupant ? `${name}: ${DIAL_ITEM_NAMES[occupant]}` : `${name}: empty`}
+            onClick={(e) => setOpen(open?.slot === slot ? null : { slot, anchor: e.currentTarget })}
+          >
+            {Icon ? (
+              <>
+                <Icon size={15} strokeWidth={1.75} />
+                <span className="w-full px-0.5 text-center text-[10px] leading-[1.15]">
+                  {DIAL_ITEM_NAMES[occupant as DialItem]}
+                </span>
+              </>
+            ) : (
+              <span className="relative grid place-items-center">
+                <span
+                  aria-hidden
+                  className="text-[12px] leading-none text-ink-4 group-hover:opacity-0 group-focus-visible:opacity-0"
+                >
+                  {POSITION_ARROWS[slot]}
+                </span>
+                <Plus
+                  size={13}
+                  strokeWidth={1.75}
+                  aria-hidden
+                  className="absolute text-ink-3 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+                />
+              </span>
+            )}
+          </DialTile>
+        );
+      })}
+      {open && (
+        <PlaceMenu
+          anchor={open.anchor}
+          slotName={POSITION_NAMES[open.slot]}
+          settings={settings}
+          occupant={dialPositionOwner(settings, open.slot)}
+          slot={open.slot}
+          onPlace={place}
+          onClose={close}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Where an item stands now, drawn rather than spelled: the nine tiles at
+ *  dot size with its own one lit. A word would be a second name for a place
+ *  the grid above has already shown the reader. */
+function PositionGlyph({ at }: { at: TotalsPosition }) {
+  return (
+    <span aria-hidden className="grid shrink-0 grid-cols-3 gap-[2px]">
+      {TOTALS_POSITIONS.map((position) => (
+        <span
+          key={position}
+          className={cn("size-[3px] rounded-[1px]", position === at ? "bg-ink-2" : "bg-ink-4")}
+        />
+      ))}
+    </span>
+  );
+}
+
+/**
+ * The menu one tile opens: what is here, and everything that could be. A real
+ * menu rather than a `<select>` of positions — the question is "what goes
+ * here", and the answer is a list of names, since the place was chosen by
+ * pressing it.
+ *
+ * A **portal to `document.body`**, positioned against the tile's own box: the
+ * card it opens from is `overflow-hidden` and the page under it scrolls, so a
+ * menu inside that card is clipped at the card's border.
+ *
+ * Escape and the outside press are claimed on `window` **capture** listeners,
+ * the mechanism the info card and the editor's pickers already use: the
+ * shell's Escape is a bubble listener that would close the whole panel out
+ * from under the menu. Scrolling does **not** close it — it re-anchors: a
+ * menu that vanished because the panel moved a few pixels under the wheel is
+ * a menu nobody can use.
+ */
+function PlaceMenu({
+  anchor,
+  slotName,
+  settings,
+  occupant,
+  slot,
+  onPlace,
+  onClose,
+}: {
+  anchor: HTMLElement;
+  slotName: string;
+  settings: SettingsValue;
+  occupant: DialItem | null;
+  /** The tile this menu belongs to. */
+  slot: TotalsPosition;
+  onPlace: (item: DialItem, at: TotalsPosition | null) => void;
+  onClose: () => void;
+}) {
+  const box: RefObject<HTMLDivElement | null> = useRef<HTMLDivElement>(null);
+  /** A scroll or a resize moves the tile, and the menu is measured against
+   *  it during render: this only asks for that render again. */
+  const [, reanchor] = useState(0);
+
+  useEffect(() => {
+    box.current?.querySelector("button")?.focus({ preventScroll: true });
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) onClose();
+    };
+    const onMoved = () => reanchor((n) => n + 1);
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("resize", onMoved);
+    window.addEventListener("scroll", onMoved, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("resize", onMoved);
+      window.removeEventListener("scroll", onMoved, true);
+    };
+  }, [onClose]);
+
+  /** Arrow keys walk the menu, Home and End jump its ends — the one keyboard
+   *  a menu is expected to have. Safe to claim here: the shell's own arrows
+   *  are off while a panel is up. Tab leaves, which closes it. */
+  function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    if (e.key === "Tab") {
+      onClose();
+      return;
+    }
+    const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+    const items = Array.from(box.current?.querySelectorAll("button") ?? []);
+    if (step === 0 && e.key !== "Home" && e.key !== "End") return;
+    e.preventDefault();
+    const at = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next =
+      e.key === "Home"
+        ? 0
+        : e.key === "End"
+          ? items.length - 1
+          : (at + step + items.length) % items.length;
+    items[next]?.focus();
+  }
+
+  /** What is here first, then everything else in `DIAL_ITEMS` order. */
+  const items = DIAL_ITEMS.filter((item) => item !== occupant);
+  const listed = occupant ? [occupant, ...items] : items;
+
+  const WIDTH = 200;
+  const ROW = 30;
+  const rect = anchor.getBoundingClientRect();
+  const wanted = listed.length * ROW + (occupant ? ROW + 9 : 0) + 8;
+  const under = window.innerHeight - rect.bottom - 14;
+  const over = rect.top - 14;
+  // Below where it fits, above where it does not, and scrolling only when
+  // neither side can hold the list.
+  const above = wanted > under && over > under;
+  const maxHeight = Math.min(wanted, Math.max(above ? over : under, 140));
+  const left = Math.min(
+    Math.max(rect.left + rect.width / 2 - WIDTH / 2, 8),
+    window.innerWidth - WIDTH - 8,
+  );
+
+  return createPortal(
+    <div
+      ref={box}
+      role="menu"
+      aria-label={`What sits at ${slotName.toLowerCase()}`}
+      /* The menu's own keys are handled here and its items are the tab
+         stops; `tabIndex` is what makes the container a legal keydown
+         target rather than a div listening past its own role. */
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
+      style={{
+        top: above ? Math.max(rect.top - maxHeight - 6, 8) : rect.bottom + 6,
+        left,
+        width: WIDTH,
+        maxHeight,
+      }}
+      className="no-scrollbar fixed z-[70] flex flex-col overflow-y-auto rounded-[10px] border border-hairline bg-surface-2 p-1 shadow-[0_20px_50px_-16px_rgba(0,0,0,0.85)]"
+    >
+      {listed.map((item) => {
+        const Icon = DIAL_ITEM_ICONS[item];
+        const here = item === occupant;
+        const at = !here && settings[item] ? settings[`${item}At`] : null;
+        return (
+          <button
+            key={item}
+            type="button"
+            role="menuitem"
+            onClick={() => (here ? onClose() : onPlace(item, slot))}
+            className="flex h-[28px] shrink-0 items-center gap-2 rounded-[6px] px-2 text-left text-[13px] text-ink transition-colors hover:bg-(--veil-08) pointer-coarse:h-9"
+          >
+            <Icon size={13} strokeWidth={1.75} className="shrink-0 text-ink-2" />
+            <span className="min-w-0 flex-1 truncate">{DIAL_ITEM_NAMES[item]}</span>
+            {here && <Check size={12} strokeWidth={2} className="shrink-0 text-accent" />}
+            {at && <PositionGlyph at={at} />}
+          </button>
+        );
+      })}
+      {occupant && (
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => onPlace(occupant, null)}
+          className="mt-1 flex h-[28px] shrink-0 items-center gap-2 rounded-[6px] border-t border-hairline px-2 pt-1 text-left text-[12px] text-ink-2 transition-colors hover:bg-(--veil-08) hover:text-ink pointer-coarse:h-9"
+        >
+          <X size={12} strokeWidth={1.75} className="shrink-0" />
+          Remove
+        </button>
+      )}
+    </div>,
+    document.body,
+  );
+}
+
+/** The panel's map: eight places a setting can be found, instead of one wall
+ *  of cards. */
 const TABS = [
-  { id: "face", label: "Face", icon: Clock },
-  { id: "views", label: "Views", icon: LayoutGrid },
-  { id: "events", label: "Events", icon: CalendarPlus },
+  { id: "appearance", label: "Appearance", icon: Contrast },
+  { id: "dial", label: "Dial", icon: LayoutGrid },
+  { id: "sidebar", label: "Sidebar", icon: PanelLeft },
+  { id: "rings", label: "Rings", icon: Orbit },
+  { id: "views", label: "Views", icon: CalendarPlus },
+  { id: "events", label: "Events", icon: Timer },
   { id: "data", label: "Data", icon: HardDrive },
   { id: "about", label: "About", icon: Info },
 ] as const;
@@ -297,8 +667,6 @@ export default function Settings({
     ambientMoonlight,
     ambientZoneRing,
     ambientArcLabels,
-    totals,
-    totalsAt,
     tickSound,
     tickHaptics,
     birth,
@@ -308,24 +676,16 @@ export default function Settings({
     yearQuote,
     inheritMarks,
     moon,
-    moonAt,
+    sidebarMoon,
     moonDetail,
     dailyNote,
-    dailyNoteAt,
     dailyNoteFont,
     countdown,
-    countdownAt,
     countdownTo,
-    dueTasks,
-    dueTasksAt,
     streak,
-    streakAt,
     streakCalendar,
     weather,
-    weatherAt,
     weatherExtra,
-    lightLeft,
-    lightLeftAt,
     remind,
     remindLead,
     backupNudge,
@@ -337,22 +697,23 @@ export default function Settings({
     wakingTo,
     autoSchedule,
   } = settings;
-  const positionOptions = (item: DialItem) =>
-    TOTALS_OPTIONS.map((option) => {
-      const owner = dialPositionOwner(settings, option.value, item);
-      return { ...option, occupiedBy: owner ? DIAL_ITEM_NAMES[owner] : undefined };
-    });
   const reducedMotion = useReducedMotion();
   const [feedUrl, setFeedUrl] = useState("");
   const [pulling, setPulling] = useState<string | null>(null);
   const dialog = useFocusTrap<HTMLDivElement>(open);
   const mirrorStatus = useMirror();
   const cloudStatus = useCloud();
+  const lastBackup = useLastBackup();
   /** Which tab is showing. Kept across open and close on purpose: the panel
    *  stays mounted, and reopening lands where the last change was made. */
-  const [tab, setTab] = useState<TabId>("face");
+  const [tab, setTab] = useState<TabId>("appearance");
+  /** The search field. While it has text the panel shows matching rows from
+   *  every page instead of one page: a reader who knows the word does not
+   *  have to know which of seven places it was filed under. */
+  const [query, setQuery] = useState("");
+  if (!open && query) setQuery("");
 
-  /** The open info card, if any — one small dialog for every section's "i".
+  /** The open info card, if any — one small dialog for every card's "i".
    *  Dropped when the panel closes: the panel stays mounted, and a reopened
    *  panel starting under a stale explanation would read as a fault. */
   const [info, setInfo] = useState<InfoText | null>(null);
@@ -439,7 +800,7 @@ export default function Settings({
   const canMirror = mirrorSupported();
   /**
    * Same rule again, and the strictest of the three: with no
-   * `PUBLIC_SUPABASE_URL` / `PUBLIC_SUPABASE_PUBLISHABLE_KEY` the section is
+   * `PUBLIC_SUPABASE_URL` / `PUBLIC_SUPABASE_PUBLISHABLE_KEY` the choice is
    * *absent*, not disabled and not explained. A fork that never configured a
    * project should not learn from this panel that the feature exists.
    */
@@ -461,6 +822,14 @@ export default function Settings({
    *  Compared against the transport's own constant, so there is still exactly
    *  one place that sentence is written. */
   const cloudLocked = cloudStatus.message === LOCKED;
+
+  /**
+   * Which transport the Sync card is showing. Engaged beats asked-for: a live
+   * link is a fact, and `wanted` only decides which setup is offered while
+   * neither is holding anything.
+   */
+  const [wanted, setWanted] = useState<Copy>("off");
+  const copy: Copy = cloudEngaged ? "cloud" : mirrorEngaged ? "file" : wanted;
 
   /**
    * Whether this browser is holding the derived key, asked of the transport
@@ -499,12 +868,6 @@ export default function Settings({
    * here, which would render the stale confirm and then render again to take
    * it down. React re-runs this component before touching the DOM, so it is
    * never painted.
-   *
-   * No `seeded` sentinel, unlike `Sidebar`'s: that shape resets on a prop
-   * *changing*, and this is an invariant — a confirm may not stand while the
-   * link is not live, however it got there. The `deleting &&` guard is what
-   * makes the assignment terminate, and it is the whole of what the sentinel
-   * would be buying.
    */
   const [deleting, setDeleting] = useState(false);
   if (deleting && cloudStatus.state !== "live" && !cloudLocked) setDeleting(false);
@@ -546,10 +909,6 @@ export default function Settings({
    * `stampedZones`, never "every event with a zone on it". An imported `.ics`
    * lands in the same list carrying zones out of a file, and a colleague's
    * 09:00 New York standup is not this row's to flatten.
-   *
-   * Both derivations come from what the events actually carry rather than from
-   * the setting alone, so a remembered zone that has outlived its events
-   * counts nothing and shows no row.
    */
   const stampCount = countStamped(events, stampedZones);
   const stampPlaces = stampedPlaces(events, stampedZones);
@@ -679,11 +1038,6 @@ export default function Settings({
    * The row goes, and the link goes with it — the transport does both, in that
    * order, because a link left live over a deleted row publishes it again on
    * the next edit.
-   *
-   * The confirm is dropped either way. On success the row is gone and there is
-   * nothing left to ask about; on failure the transport has put the link back
-   * and printed why, and a confirm strip still standing over that sentence
-   * would be asking the user to press through an error.
    */
   async function deleteCopy() {
     if (signingIn) return;
@@ -695,6 +1049,27 @@ export default function Settings({
       setDeleting(false);
       setSignIn({ stage: "email", email: "", code: "", passphrase: "" });
     }
+  }
+
+  /**
+   * Choosing which copy is live. The advancing half is refused while the
+   * other transport is holding something — one live copy at a time — and the
+   * refusal is said out loud rather than drawn as a dead segment: a reader
+   * who presses Cloud with a file connected has asked a fair question.
+   */
+  function chooseCopy(next: Copy) {
+    if (next === copy) return;
+    if (next === "off") {
+      if (cloudEngaged) void signOut();
+      else if (mirrorEngaged) void mirror.disconnect();
+      setWanted("off");
+      return;
+    }
+    if (cloudEngaged || mirrorEngaged) {
+      notify("One live copy at a time. Switch this one off first", "error");
+      return;
+    }
+    setWanted(next);
   }
 
   /**
@@ -718,13 +1093,14 @@ export default function Settings({
             placeholder="you@example.com"
             className="flex-1 basis-[140px]"
           />
-          <DataButton
+          <Button
+            variant="primary"
             icon={<Mail size={13} strokeWidth={1.75} />}
             onClick={() => void sendCode()}
             disabled={!signIn.email.trim() || signingIn}
           >
             Send code
-          </DataButton>
+          </Button>
         </div>
       );
     }
@@ -743,30 +1119,25 @@ export default function Settings({
             placeholder="Code from the email"
             className="flex-1 basis-[150px] tabular-nums"
           />
-          <DataButton
+          <Button
+            variant="primary"
             icon={<Link2 size={13} strokeWidth={1.75} />}
             onClick={() => void submitCode()}
             disabled={!signIn.code.trim() || signingIn}
           >
             Sign in
-          </DataButton>
-          <DataButton
+          </Button>
+          <Button
             icon={<ArrowLeft size={13} strokeWidth={1.75} />}
             onClick={() => void changeAddress()}
           >
             Change address
-          </DataButton>
+          </Button>
           {/* An expired or lost code should not cost the round trip through
-              Change address, which signs the session out on its way. Same
-              verb as the first send; the transport reprints "a code is on
-              its way" over the status. */}
-          <DataButton
-            icon={<Mail size={13} strokeWidth={1.75} />}
-            onClick={() => void sendCode()}
-            disabled={signingIn}
-          >
+              Change address, which signs the session out on its way. */}
+          <Button variant="link" onClick={() => void sendCode()} disabled={signingIn}>
             Send a new code
-          </DataButton>
+          </Button>
         </div>
       );
     }
@@ -784,26 +1155,21 @@ export default function Settings({
             placeholder="passphrase"
             className="flex-1 basis-[140px]"
           />
-          <DataButton
+          <Button
+            variant="primary"
             icon={<KeyRound size={13} strokeWidth={1.75} />}
             onClick={() => void unlockCloud()}
             disabled={!signIn.passphrase || signingIn}
           >
             Unlock
-          </DataButton>
-          <DataButton
-            icon={<Unlink2 size={13} strokeWidth={1.75} />}
-            onClick={() => void signOut()}
-          >
+          </Button>
+          <Button icon={<Unlink2 size={13} strokeWidth={1.75} />} onClick={() => void signOut()}>
             Sign out
-          </DataButton>
+          </Button>
         </div>
-        {deleteStrip}
         {/* The trade, at the moment the decision is made, and nowhere else —
             including not here once something has already gone wrong: the
-            transport's own sentence is above this one then, and repeating what
-            a passphrase costs beside "nothing was written" reads as a warning
-            about the wrong thing. */}
+            transport's own sentence is above this one then. */}
         {cloudStatus.state !== "error" && (
           <span className="caption">
             Seals the copy; never sent, never stored. Lose it and only the cloud copy is lost
@@ -813,49 +1179,1383 @@ export default function Settings({
     );
   }
 
-  /**
-   * The two-press delete, shared by the live branch and the locked one. On
-   * the locked branch it is the way out of a lost passphrase — without it the
-   * locked box was a dead end: Delete lived only on the live branch, so the
-   * one person who most needs to start over could never reach it. Deleting
-   * needs the session, never the key.
-   */
-  const deleteStrip =
-    cloudStatus.state === "live" || cloudLocked ? (
-      deleting ? (
-        <>
-          <div className="flex flex-wrap items-center gap-2">
-            <DataButton
+  /** The two-press delete, shared by the live branch and the locked one. On
+   *  the locked branch it is the way out of a lost passphrase: deleting needs
+   *  the session, never the key. */
+  function deleteRows(): Row[] {
+    if (cloudStatus.state !== "live" && !cloudLocked) return [];
+    if (!deleting) {
+      return [
+        {
+          label: "Delete cloud copy",
+          keywords: "remove server erase",
+          danger: true,
+          control: (
+            <Button
+              variant="danger"
+              icon={<Trash2 size={13} strokeWidth={1.75} />}
+              onClick={() => setDeleting(true)}
+            >
+              Delete
+            </Button>
+          ),
+        },
+      ];
+    }
+    return [
+      {
+        label: "Delete cloud copy",
+        keywords: "remove server erase",
+        danger: true,
+        description: cloudLocked
+          ? "The locked copy goes; sign in again to set a new passphrase"
+          : "The copy on the server goes; this browser's calendar is untouched",
+        control: (
+          <>
+            <Button
+              variant="danger"
               icon={<Trash2 size={13} strokeWidth={1.75} />}
               onClick={() => void deleteCopy()}
               disabled={signingIn}
-              danger
             >
               Delete the copy
-            </DataButton>
-            <DataButton
-              icon={<X size={13} strokeWidth={1.75} />}
-              onClick={() => setDeleting(false)}
+            </Button>
+            <Button onClick={() => setDeleting(false)}>Cancel</Button>
+          </>
+        ),
+      },
+    ];
+  }
+
+  /** The cloud half of the Sync card, as rows. */
+  function cloudRows(): Row[] {
+    if (!canCloud) return [];
+    if (cloudStatus.state === "live") {
+      return [
+        {
+          label: cloudStatus.name,
+          keywords: "account email signed in synced",
+          description: `Synced ${mirrorAge(cloudStatus.at)}`,
+          control: (
+            <>
+              <Button
+                icon={<RefreshCw size={13} strokeWidth={1.75} />}
+                onClick={() => void cloud.syncNow()}
+              >
+                Sync now
+              </Button>
+              <Button
+                icon={<Unlink2 size={13} strokeWidth={1.75} />}
+                onClick={() => void signOut()}
+              >
+                Sign out
+              </Button>
+            </>
+          ),
+          children: cloudStartedEmpty() ? (
+            /* Only while this session's sign-in found an empty slot. The auth
+               layer cannot refuse a mistyped address — any email silently
+               mints a fresh account — so a copy that started from nothing is
+               the one visible symptom of "wrong address". */
+            <span className="caption">
+              This address had no cloud copy before this sign-in. Expected events here? They may be
+              under a different address; any inbox holding a &ldquo;Your circal sign-in code&rdquo;
+              email names it
+            </span>
+          ) : undefined,
+        },
+        {
+          label: "Assistant",
+          keywords: "mcp claude ai assistant setup",
+          control: (
+            <Button
+              variant="link"
+              href="/assistant/?connection=cloud"
+              icon={<ArrowUpRight size={13} strokeWidth={1.75} />}
             >
-              Cancel
-            </DataButton>
-          </div>
-          <span className="caption">
-            {cloudLocked
-              ? "The locked copy on the server goes; sign in again to set a new passphrase. This browser\u2019s calendar is untouched"
-              : "The copy on the server goes and this browser\u2019s calendar is untouched. Your email address stays in the project\u2019s account list, with nothing attached to it"}
-          </span>
-        </>
-      ) : (
-        <DataButton
-          icon={<Trash2 size={13} strokeWidth={1.75} />}
-          onClick={() => setDeleting(true)}
-          danger
-        >
-          {cloudLocked ? "Forgot it? Delete the copy and start over" : "Delete cloud copy"}
-        </DataButton>
+              Set up an assistant
+            </Button>
+          ),
+        },
+        {
+          label: "Stay unlocked",
+          keywords: "passphrase key remember device",
+          description: "Keeps the key on this device, never the passphrase",
+          control: (
+            <Switch
+              checked={remembering}
+              onChange={(on) => void setRemember(on)}
+              label="Remember the key for the cloud copy on this device"
+            />
+          ),
+        },
+        ...deleteRows(),
+      ];
+    }
+    return [
+      {
+        label: "Cloud copy",
+        keywords: "sign in account email supabase sync server",
+        description:
+          cloudStatus.state === "prompt" || cloudStatus.state === "error"
+            ? // The transport's own sentence, printed rather than paraphrased
+              // — a second wording is a second vocabulary to drift.
+              cloudStatus.message || "An encrypted copy on a server, for your other devices"
+            : "An encrypted copy on a server, for your other devices",
+        children:
+          cloudStatus.state === "error" && !cloudLocked && cloudStatus.at ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                icon={<RefreshCw size={13} strokeWidth={1.75} />}
+                onClick={() => void cloud.syncNow()}
+              >
+                Try again
+              </Button>
+              <Button
+                icon={<Unlink2 size={13} strokeWidth={1.75} />}
+                onClick={() => void signOut()}
+              >
+                Sign out
+              </Button>
+            </div>
+          ) : (
+            cloudFields()
+          ),
+      },
+      ...deleteRows(),
+    ];
+  }
+
+  /** The file half of the Sync card, as rows. */
+  function mirrorRows(): Row[] {
+    if (!canMirror) {
+      return [
+        {
+          label: "Mirror file",
+          keywords: "file mirror json live copy",
+          description: "This browser can't hold a file handle; a .json backup still works",
+        },
+      ];
+    }
+    if (mirrorStatus.state === "live") {
+      return [
+        {
+          label: mirrorStatus.name,
+          keywords: "file mirror json live copy",
+          description: `Synced ${mirrorAge(mirrorStatus.at)}`,
+          control: (
+            <>
+              <Button
+                icon={<RefreshCw size={13} strokeWidth={1.75} />}
+                onClick={() => void mirror.syncNow()}
+              >
+                Sync now
+              </Button>
+              <Button
+                icon={<Unlink2 size={13} strokeWidth={1.75} />}
+                onClick={() => void mirror.disconnect()}
+              >
+                Disconnect
+              </Button>
+            </>
+          ),
+        },
+        {
+          label: "Assistant",
+          keywords: "mcp claude ai assistant setup",
+          control: (
+            <Button
+              variant="link"
+              href="/assistant/?connection=file"
+              icon={<ArrowUpRight size={13} strokeWidth={1.75} />}
+            >
+              Set up an assistant
+            </Button>
+          ),
+        },
+      ];
+    }
+    return [
+      {
+        label: "Mirror file",
+        keywords: "file mirror json live copy connect",
+        description:
+          mirrorStatus.state === "error"
+            ? mirrorStatus.message
+            : mirrorStatus.state === "prompt"
+              ? `${mirrorStatus.name} is remembered; resume to keep it in sync`
+              : "A live .json copy in a file you choose, kept in sync as you edit",
+        control:
+          mirrorStatus.state === "off" ? (
+            <Button
+              variant="primary"
+              icon={<Link2 size={13} strokeWidth={1.75} />}
+              onClick={() => void mirror.connect()}
+              disabled={cloudEngaged}
+            >
+              Connect a file…
+            </Button>
+          ) : (
+            <>
+              <Button
+                variant="primary"
+                icon={<Link2 size={13} strokeWidth={1.75} />}
+                onClick={() => void mirror.reconnect()}
+                disabled={cloudEngaged}
+              >
+                Resume
+              </Button>
+              <Button
+                icon={<Unlink2 size={13} strokeWidth={1.75} />}
+                onClick={() => void mirror.disconnect()}
+              >
+                Disconnect
+              </Button>
+            </>
+          ),
+      },
+    ];
+  }
+
+  /* ------------------------------ the pages ------------------------------ */
+
+  const copyOptions = [
+    ...(canCloud ? [{ id: "cloud" as const, label: "Cloud" }] : []),
+    { id: "file" as const, label: "File" },
+    { id: "off" as const, label: "Off" },
+  ];
+
+  const dialOptions: Row[] = [
+    ...(moon || sidebarMoon
+      ? [
+          {
+            label: "Moon detail",
+            keywords: "phase icon text",
+            control: (
+              <Segmented
+                value={moonDetail}
+                onChange={store.setMoonDetail}
+                options={[
+                  { id: "icon" as const, label: "Icon" },
+                  { id: "icon-text" as const, label: "Icon + text" },
+                ]}
+              />
+            ),
+          },
+        ]
+      : []),
+    ...(dailyNote
+      ? [
+          {
+            label: "Daily note font",
+            keywords: "libron handwritten virgil markdown",
+            control: (
+              <Select
+                value={dailyNoteFont}
+                onChange={store.setDailyNoteFont}
+                label="Daily note font"
+                className="max-w-full pointer-coarse:min-h-9"
+                options={[
+                  { value: "default", label: "Default" },
+                  { value: "libron", label: "Libron" },
+                  { value: "handwritten", label: "Handwritten" },
+                ]}
+              />
+            ),
+          },
+        ]
+      : []),
+    ...(countdown
+      ? [
+          {
+            label: "Countdown counts to",
+            keywords: "next event deadline task",
+            control: (
+              <Segmented
+                value={countdownTo}
+                onChange={store.setCountdownTo}
+                options={[
+                  { id: "event" as const, label: "Event" },
+                  { id: "deadline" as const, label: "Deadline" },
+                ]}
+              />
+            ),
+          },
+        ]
+      : []),
+    ...(streak
+      ? [
+          {
+            label: "Streak calendar",
+            keywords: "consecutive days habit",
+            control: (
+              <Select
+                value={streakCalendar}
+                onChange={store.setStreakCalendar}
+                label="Calendar the streak counts"
+                className="max-w-full pointer-coarse:min-h-9"
+                options={[
+                  { value: "", label: "No calendar" },
+                  // A subscription is counted by somebody else; a streak is
+                  // yours.
+                  ...calendars.filter((c) => !c.feed).map((c) => ({ value: c.id, label: c.name })),
+                ]}
+              />
+            ),
+          },
+        ]
+      : []),
+    ...(weather
+      ? [
+          {
+            label: "Weather extra",
+            keywords: "uv air quality open-meteo privacy forecast",
+            description: place
+              ? `Uses Open-Meteo with ${place.label}, rounded. Off sends nothing`
+              : "No place is set yet. Choose one under Rings first",
+            control: (
+              <Segmented
+                value={weatherExtra}
+                onChange={store.setWeatherExtra}
+                options={[
+                  { id: "none" as const, label: "None" },
+                  { id: "uv" as const, label: "UV" },
+                  { id: "air" as const, label: "Air" },
+                ]}
+              />
+            ),
+          },
+        ]
+      : []),
+  ];
+
+  const pages: PageDef[] = [
+    {
+      id: "appearance",
+      label: "Appearance",
+      icon: Contrast,
+      cards: [
+        {
+          title: "Theme",
+          info: (
+            <p>
+              Chrome comes in three greyscales; a slider is a thousand faces nobody tested. Event
+              colours stay the same on all of them. Colour belongs to events; the theme only moves
+              the ground they sit on
+            </p>
+          ),
+          rows: [
+            {
+              label: "Chrome",
+              keywords: "theme midnight ember paper dark light colour",
+              control: (
+                <Segmented
+                  value={theme}
+                  onChange={store.setTheme}
+                  options={[
+                    { id: "midnight" as const, label: "Midnight" },
+                    { id: "ember" as const, label: "Ember" },
+                    { id: "paper" as const, label: "Paper" },
+                  ]}
+                />
+              ),
+            },
+          ],
+        },
+        {
+          title: "Face",
+          info: (
+            <>
+              <InfoEntry name="Clock">
+                What the face is called, never its geometry. 12 h puts noon at the top, 24 h
+                midnight; every printed time in the app follows it.
+              </InfoEntry>
+              <InfoEntry name="Arc names">
+                When an event's name is drawn along its arc. Hover is the density escape hatch: a
+                dozen names on one revolution is text where the shape should be.
+              </InfoEntry>
+              <InfoEntry name="Join adjacent events">
+                Back-to-back events in the same lane meet with a thin divider. Each event stays
+                separate.
+              </InfoEntry>
+              <InfoEntry name="Event marks">
+                On, an event with no mark of its own borrows its calendar's. Sensible with one
+                calendar per kind of thing; redundant with one per person.
+              </InfoEntry>
+            </>
+          ),
+          rows: [
+            {
+              label: "Clock",
+              keywords: "12h 24h hours time format noon midnight",
+              control: (
+                <Segmented
+                  value={clock}
+                  onChange={actions.setClock}
+                  options={[
+                    { id: "12h" as const, label: "12 h" },
+                    { id: "24h" as const, label: "24 h" },
+                  ]}
+                />
+              ),
+            },
+            {
+              label: "Arc names",
+              keywords: "labels titles events",
+              control: (
+                <Segmented
+                  value={arcLabels}
+                  onChange={store.setArcLabels}
+                  options={[
+                    { id: "always" as const, label: "Always" },
+                    { id: "hover" as const, label: "Hover" },
+                    { id: "off" as const, label: "Off" },
+                  ]}
+                />
+              ),
+            },
+            {
+              label: "Join adjacent events",
+              keywords: "back to back lane divider",
+              control: (
+                <Switch
+                  checked={joinAdjacent}
+                  onChange={(on) => store.setToggle("joinAdjacent", on)}
+                  label="Join adjacent events"
+                />
+              ),
+            },
+            {
+              label: "Inherit event marks",
+              keywords: "icons glyphs calendar mark",
+              control: (
+                <Switch
+                  checked={inheritMarks}
+                  onChange={(on) => store.setToggle("inheritMarks", on)}
+                  label="Bare events show the calendar's mark"
+                />
+              ),
+            },
+          ],
+        },
+        {
+          title: "Feedback",
+          info: (
+            <>
+              <InfoEntry name="Sound">A click as a drag crosses a step; a sound per key.</InfoEntry>
+              <InfoEntry name="Vibration">
+                The same cues as a pulse. Offered only where the device has a motor.
+              </InfoEntry>
+            </>
+          ),
+          rows: [
+            {
+              label: "Sound",
+              keywords: "click audio keys drag cue",
+              control: (
+                <Switch
+                  checked={tickSound}
+                  onChange={(on) => store.setToggle("tickSound", on)}
+                  label="Sound"
+                />
+              ),
+            },
+            ...(vibrates
+              ? [
+                  {
+                    label: "Vibration",
+                    keywords: "haptics pulse motor",
+                    control: (
+                      <Switch
+                        checked={tickHaptics}
+                        onChange={(on) => store.setToggle("tickHaptics", on)}
+                        label="Vibration"
+                      />
+                    ),
+                  },
+                ]
+              : []),
+          ],
+        },
+      ],
+    },
+    {
+      id: "dial",
+      label: "Dial",
+      icon: LayoutGrid,
+      cards: [
+        {
+          title: "Dial layout",
+          info: (
+            <>
+              <InfoEntry name="Totals">
+                Booked and free hours, printed on the face. Booked counts the whole day; free only
+                your waking hours.
+              </InfoEntry>
+              <InfoEntry name="Moon">
+                The selected day's moon, in the sidebar or on the dial. The centre position sits
+                below the readout and agenda.
+              </InfoEntry>
+              <InfoEntry name="Daily note">
+                A Markdown note for the selected day, saved as you type. The icon opens the note.
+              </InfoEntry>
+              <InfoEntry name="Countdown">
+                The wait to the next timed event, or to the next deadline. It counts to an event's
+                end while that event is running.
+              </InfoEntry>
+              <InfoEntry name="Due tasks">
+                How many tasks are overdue and how many are due today, with the most urgent one
+                named.
+              </InfoEntry>
+              <InfoEntry name="Streak">
+                Consecutive days with something on one calendar of yours, counted back from today.
+              </InfoEntry>
+              <InfoEntry name="Weather">
+                The only thing circal fetches from anywhere but your own machine, and it is off
+                until you place it. Your browser asks Open-Meteo about your place, rounded to two
+                decimals.
+              </InfoEntry>
+              <InfoEntry name="Daylight">
+                How much daylight the day has left where you are, or when the sun comes back.
+              </InfoEntry>
+              <InfoEntry name="Places">
+                Each place holds one reading. Putting something on a taken place switches off what
+                was there.
+              </InfoEntry>
+            </>
+          ),
+          rows: [
+            {
+              // No label: the card's own title names it, and a word on the
+              // left of a centred grid is a row with a hole in the middle.
+              label: "",
+              keywords:
+                "places moon totals daily note countdown due tasks streak weather daylight position corner tile place complication widget",
+              children: <DialPicker settings={settings} />,
+            },
+          ],
+        },
+        {
+          title: "Options",
+          rows: dialOptions,
+        },
+      ],
+    },
+    {
+      id: "sidebar",
+      label: "Sidebar",
+      icon: PanelLeft,
+      cards: [
+        {
+          title: "Sidebar",
+          info: (
+            <InfoEntry name="Moon">
+              The selected day's moon under the mini-month. Independent of the dial's: the two are
+              different surfaces, and wanting it beside the month is not a reason to lose it off the
+              face. How much it says is the Dial page's Moon detail, which both read.
+            </InfoEntry>
+          ),
+          rows: [
+            {
+              label: "Moon",
+              keywords: "phase sidebar column mini-month",
+              control: (
+                <Switch
+                  checked={sidebarMoon}
+                  onChange={(on) => store.setToggle("sidebarMoon", on)}
+                  label="Show the moon in the sidebar"
+                />
+              ),
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: "rings",
+      label: "Rings",
+      icon: Orbit,
+      cards: [
+        {
+          title: "Rings",
+          info: (
+            <>
+              <InfoEntry name="2nd ring">
+                Another timezone's hours on a ring of their own, measured against your clock, with
+                that place's own daylight.
+              </InfoEntry>
+              <InfoEntry name="Lightcycle">
+                Your place's daylight and moonlight on the rim, in place of the elapsed trail.
+              </InfoEntry>
+            </>
+          ),
+          rows: [
+            {
+              label: "Second ring",
+              keywords: "timezone zone city offset travel",
+              control: (
+                <Select
+                  value={secondZone}
+                  onChange={store.setSecondZone}
+                  label="Second timezone"
+                  className="max-w-[200px]"
+                  options={ZONE_OPTIONS}
+                />
+              ),
+              children: secondZone ? (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <SwitchWord
+                    label="City name"
+                    checked={showZoneName}
+                    onChange={(on) => store.setToggle("showZoneName", on)}
+                  />
+                  <SwitchWord
+                    label="Offset"
+                    checked={showZoneOffset}
+                    onChange={(on) => store.setToggle("showZoneOffset", on)}
+                  />
+                  {zonePlace && (
+                    <>
+                      <SwitchWord
+                        label="Daylight"
+                        name="Second ring daylight"
+                        checked={zoneDaylight}
+                        onChange={(on) => store.setToggle("zoneDaylight", on)}
+                      />
+                      <SwitchWord
+                        label="Moonlight"
+                        name="Second ring moonlight"
+                        checked={zoneMoonlight}
+                        onChange={(on) => store.setToggle("zoneMoonlight", on)}
+                      />
+                    </>
+                  )}
+                </div>
+              ) : undefined,
+            },
+            {
+              label: "Lightcycle",
+              keywords: "daylight moonlight sunrise sunset place city twilight",
+              description: place
+                ? sun?.polar === "day"
+                  ? "Midnight sun"
+                  : sun?.polar === "night"
+                    ? "Polar night"
+                    : sun?.sunrise != null && sun.sunset != null
+                      ? `${formatTimeShort(atMinutes(new Date(), sun.sunrise), clock)} – ${formatTimeShort(atMinutes(new Date(), sun.sunset), clock)} today`
+                      : "No sunrise today"
+                : "Daylight and moonlight on the rim, for your place",
+              control: (
+                <Select
+                  value={place?.zone ?? ""}
+                  onChange={pickPlace}
+                  label="Place"
+                  className="max-w-[200px]"
+                  options={LIGHTCYCLE_OPTIONS}
+                />
+              ),
+              children: place ? (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <SwitchWord
+                    label="Daylight"
+                    checked={daylight}
+                    onChange={(on) => store.setToggle("daylight", on)}
+                  />
+                  <SwitchWord
+                    label="Moonlight"
+                    checked={moonlight}
+                    onChange={(on) => store.setToggle("moonlight", on)}
+                  />
+                </div>
+              ) : undefined,
+            },
+          ],
+        },
+        {
+          title: "Ambient",
+          info: (
+            <>
+              <InfoEntry name="Ambient">
+                Chrome away, dial to the window. A display mode: its switches only take away what
+                the working face already draws.
+              </InfoEntry>
+              <InfoEntry name="Starts">
+                After this long with no input, the dial goes ambient on its own.
+              </InfoEntry>
+            </>
+          ),
+          rows: [
+            {
+              label: "Starts",
+              keywords: "idle screensaver fullscreen delay",
+              description: (
+                <>
+                  <Kbd>F</Kbd>, or <Kbd>⇧F</Kbd> for the whole screen
+                </>
+              ),
+              control: (
+                <Select
+                  value={String(ambientAfter)}
+                  onChange={(next) => store.setAmbientAfter(Number(next))}
+                  label="Start ambient after"
+                  options={AMBIENT_OPTIONS}
+                />
+              ),
+            },
+            // Every one of these annotates something that has to exist first,
+            // so with a bare dial the row is not empty — it is not there.
+            ...(place || secondZone
+              ? [
+                  {
+                    label: "Ambient shows",
+                    keywords: "daylight moonlight dusk dim second ring",
+                    children: (
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                        {place && (
+                          <>
+                            <SwitchWord
+                              label="Daylight"
+                              name="Ambient daylight"
+                              checked={ambientDaylight}
+                              onChange={(on) => store.setToggle("ambientDaylight", on)}
+                            />
+                            <SwitchWord
+                              label="Moonlight"
+                              name="Ambient moonlight"
+                              checked={ambientMoonlight}
+                              onChange={(on) => store.setToggle("ambientMoonlight", on)}
+                            />
+                            <SwitchWord
+                              label="Dusk dim"
+                              name="Dim with the lightcycle"
+                              checked={ambientDim}
+                              onChange={(on) => store.setToggle("ambientDim", on)}
+                            />
+                          </>
+                        )}
+                        {secondZone && (
+                          <SwitchWord
+                            label="2nd ring"
+                            name="Second ring in ambient"
+                            checked={ambientZoneRing}
+                            onChange={(on) => store.setToggle("ambientZoneRing", on)}
+                          />
+                        )}
+                      </div>
+                    ),
+                  },
+                ]
+              : []),
+            {
+              label: "Ambient arc names",
+              keywords: "labels titles ambient",
+              control: (
+                <Segmented
+                  value={ambientArcLabels}
+                  onChange={store.setAmbientArcLabels}
+                  options={[
+                    { id: "always" as const, label: "Always" },
+                    { id: "hover" as const, label: "Hover" },
+                    { id: "off" as const, label: "Off" },
+                  ]}
+                />
+              ),
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: "views",
+      label: "Views",
+      icon: CalendarPlus,
+      cards: [
+        {
+          title: "Week and year",
+          info: (
+            <>
+              <InfoEntry name="Week starts on">
+                One setting moves the week strip, the mini-month and the life grid's columns
+                together, so no surface can disagree about where a week starts.
+              </InfoEntry>
+              <InfoEntry name="Year quote">
+                A line of yours, printed inside the ring under the year. Empty leaves it bare, and
+                it shows only at rest; pointing at a day replaces it with that day's readout.
+              </InfoEntry>
+            </>
+          ),
+          rows: [
+            {
+              label: "Week starts on",
+              keywords: "monday sunday saturday first day",
+              control: (
+                <Segmented
+                  value={String(weekStart) as "1" | "0" | "6"}
+                  onChange={(next) => store.setWeekStart(Number(next) as WeekStart)}
+                  options={[
+                    { id: "1" as const, label: "MON" },
+                    { id: "0" as const, label: "SUN" },
+                    { id: "6" as const, label: "SAT" },
+                  ]}
+                />
+              ),
+            },
+            {
+              label: "Year quote",
+              keywords: "line ring text saying",
+              children: (
+                <TextField
+                  value={yearQuote}
+                  onChange={store.setYearQuote}
+                  maxLength={YEAR_QUOTE_MAX}
+                  label="The line under the year ring"
+                  placeholder="Say something"
+                  className="w-full"
+                />
+              ),
+            },
+          ],
+        },
+        {
+          title: "Life",
+          info: (
+            <>
+              <InfoEntry name="Span">
+                Birth date to life expectancy, one dot per day. The date stays in this browser, with
+                your calendar.
+              </InfoEntry>
+              <InfoEntry name="Milestones">
+                Rings the round days: the ten-thousandth, the twenty-thousandth, the midpoint. Click
+                one for what it means.
+              </InfoEntry>
+              <InfoEntry name="Loupe">
+                Point at a day and its whole year comes up on a card, big enough to read and to drag
+                a range across.
+              </InfoEntry>
+            </>
+          ),
+          rows: [
+            {
+              label: "Life span",
+              keywords: "birth date expectancy dots grid",
+              description: span
+                ? `${formatCount(span.days)} days, one dot each, ending around ${formatLifeDate(span.death)}`
+                : "One dot per day for a whole life",
+              control: (
+                <>
+                  <DateField
+                    label="Date of birth"
+                    value={birth}
+                    onChange={(next) => store.setLife(next, lifeExpectancy)}
+                    min="1900-01-01"
+                    max={dayKey(new Date())}
+                    className="w-[150px]"
+                  >
+                    <span className="truncate tabular-nums">
+                      {birthDate ? formatLifeDate(birthDate) : "Not set"}
+                    </span>
+                  </DateField>
+                  <NumberField
+                    label="Life expectancy in years"
+                    value={lifeExpectancy}
+                    onChange={(next) => store.setLife(birth, next)}
+                    suffix="years"
+                    min={LIFE_EXPECTANCY_RANGE.min}
+                    max={LIFE_EXPECTANCY_RANGE.max}
+                  />
+                </>
+              ),
+            },
+            {
+              label: "Milestones",
+              keywords: "marks round days midpoint life",
+              control: (
+                <Switch
+                  checked={milestones}
+                  onChange={(on) => store.setToggle("milestones", on)}
+                  label="Milestones"
+                />
+              ),
+            },
+            {
+              label: "Loupe",
+              keywords: "magnify year hover life",
+              control: (
+                <Switch
+                  checked={lifeLoupe}
+                  onChange={(on) => store.setToggle("lifeLoupe", on)}
+                  label="Magnify the year"
+                />
+              ),
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: "events",
+      label: "Events",
+      icon: Timer,
+      cards: [
+        {
+          title: "New events",
+          info: (
+            <>
+              <InfoEntry name="Length">
+                The span a new event starts with when nothing names one.
+              </InfoEntry>
+              <InfoEntry name="Calendar">
+                Where new events and tasks are created unless you choose a calendar. Subscriptions
+                are read-only and never offered.
+              </InfoEntry>
+            </>
+          ),
+          rows: [
+            {
+              label: "Default length",
+              keywords: "duration minutes new event",
+              control: (
+                <NumberField
+                  label="Default event length"
+                  value={defaultDuration}
+                  onChange={store.setDefaultDuration}
+                  suffix="min"
+                  min={MIN_DURATION}
+                  max={MINUTES_PER_DAY}
+                />
+              ),
+            },
+            {
+              label: "Default calendar",
+              keywords: "new events tasks calendar",
+              control: (
+                <Select
+                  label="Calendar for new events and tasks"
+                  value={defaultCalendarId(calendars, defaultCalendar)}
+                  onChange={store.setDefaultCalendar}
+                  className="max-w-[200px]"
+                  options={calendars
+                    .filter((c) => !c.feed)
+                    .map((c) => ({ value: c.id, label: c.name }))}
+                />
+              ),
+            },
+          ],
+        },
+        {
+          title: "Day",
+          info: (
+            <>
+              <InfoEntry name="Waking hours">
+                What "free" means here: the dial's totals line and the palette's slot search both
+                measure free time against these hours.
+              </InfoEntry>
+              <InfoEntry name="Auto-schedule">
+                Plans your unplanned tasks into free gaps by itself, once on load and when a task
+                arrives: soonest deadline first, inside these hours, never over a block you placed.
+                The sidebar's Fill free time runs the same rule by hand.
+              </InfoEntry>
+            </>
+          ),
+          rows: [
+            {
+              label: "Waking hours",
+              keywords: "free time totals slots day window",
+              control: (
+                <>
+                  <TimeField
+                    label="Waking hours start"
+                    clock={clock}
+                    value={atMinutes(new Date(), wakingFrom)}
+                    onCommit={(minutes) => store.setWaking(minutes, wakingTo)}
+                  />
+                  <span className="text-ink-3">–</span>
+                  <TimeField
+                    label="Waking hours end"
+                    clock={clock}
+                    value={atMinutes(new Date(), wakingTo)}
+                    onCommit={(minutes) => store.setWaking(wakingFrom, minutes)}
+                  />
+                </>
+              ),
+            },
+            {
+              label: "Auto-schedule tasks",
+              keywords: "plan tasks free gaps deadline",
+              control: (
+                <Switch
+                  checked={autoSchedule}
+                  onChange={(on) => store.setToggle("autoSchedule", on)}
+                  label="Auto-schedule"
+                />
+              ),
+            },
+          ],
+        },
+        {
+          title: "Reminders",
+          info: (
+            <p>
+              Reminders fire only while circal is open: with the tab closed they would need a server
+              pushing them at you, and circal runs nowhere but this browser. All-day events never
+              fire; timed tasks do
+            </p>
+          ),
+          rows: [
+            {
+              label: "Notify before something starts",
+              keywords: "notification alert remind permission",
+              description: "Only while circal is open, in this tab",
+              control: (
+                <Switch
+                  checked={remind}
+                  onChange={(on) => void toggleRemind(on)}
+                  label="Notify before an event starts"
+                />
+              ),
+            },
+            ...(remind
+              ? [
+                  {
+                    label: "Warning",
+                    keywords: "lead minutes before remind",
+                    control: (
+                      <Select
+                        value={String(remindLead)}
+                        onChange={(next) => store.setRemindLead(Number(next))}
+                        label="How much warning"
+                        options={REMIND_OPTIONS}
+                      />
+                    ),
+                  },
+                ]
+              : []),
+          ],
+        },
+      ],
+    },
+    {
+      id: "data",
+      label: "Data",
+      icon: HardDrive,
+      cards: [
+        {
+          title: "Backup",
+          info: (
+            <>
+              <InfoEntry name="Backup">
+                Events live in this browser, and "Clear site data" erases them. Without a live
+                mirror or cloud copy, a backup is the only copy that survives it.
+              </InfoEntry>
+              <InfoEntry name="Reminder">
+                A line on the main screen when no backup has been saved in a while, with a button
+                that saves one. It shows even while a mirror or cloud copy is live: a synced copy
+                passes on a mistake as faithfully as an edit, and only a saved file stays as it was.
+              </InfoEntry>
+            </>
+          ),
+          rows: [
+            {
+              label: "Download backup",
+              keywords: "json export save copy",
+              description: `Last saved ${lastBackup ? relativeAge(lastBackup) : "never"}`,
+              control: (
+                <Button
+                  variant="primary"
+                  icon={<Download size={13} strokeWidth={1.75} />}
+                  onClick={actions.exportBackup}
+                >
+                  Download backup
+                </Button>
+              ),
+            },
+            {
+              label: "Import",
+              keywords: "restore json ics file",
+              control: (
+                <Button icon={<Upload size={13} strokeWidth={1.75} />} onClick={actions.importFile}>
+                  Import…
+                </Button>
+              ),
+            },
+            {
+              label: "Export .ics",
+              keywords: "ical calendar share export",
+              control: (
+                <Button
+                  icon={<Download size={13} strokeWidth={1.75} />}
+                  onClick={actions.exportIcs}
+                >
+                  Export .ics
+                </Button>
+              ),
+            },
+            {
+              label: "Backup reminder",
+              keywords: "nudge overdue warn",
+              control: (
+                <Switch
+                  checked={backupNudge}
+                  onChange={(on) => store.setToggle("backupNudge", on)}
+                  label="Warn when a backup is overdue"
+                />
+              ),
+            },
+            ...(backupNudge
+              ? [
+                  {
+                    label: "Remind every",
+                    keywords: "interval days backup nudge",
+                    control: (
+                      <Select
+                        value={String(backupInterval)}
+                        onChange={(next) => store.setBackupInterval(Number(next))}
+                        label="How long between backups"
+                        options={BACKUP_OPTIONS}
+                      />
+                    ),
+                  },
+                ]
+              : []),
+          ],
+        },
+        {
+          title: "Sync",
+          info: (
+            <>
+              <InfoEntry name="One live copy">
+                One live copy at a time: while the cloud copy is signed in, the file waits, and the
+                other way round.
+              </InfoEntry>
+              <InfoEntry name="Cloud copy">
+                One encrypted copy of this calendar on a server, so another device can read it.
+                Signing in is a code by email, never a link to click.
+              </InfoEntry>
+              <InfoEntry name="Mirror file">
+                A live .json copy of the calendar in a file you choose, kept in sync as you edit. It
+                survives "Clear site data", and a local AI assistant can read and write it.
+              </InfoEntry>
+              <InfoEntry name="Passphrase">
+                Set once, typed on every new device. It seals the copy in this browser and is never
+                sent; lose it and the cloud copy is lost, this browser's calendar is not.
+              </InfoEntry>
+              <InfoEntry name="Stay unlocked">
+                Keeps the derived key on this device, never the passphrase. Anyone with this device
+                and browser profile can then read and change the calendar on every device on the
+                account.
+              </InfoEntry>
+              <InfoEntry name="Privacy">
+                Whoever runs the project knows the email you sign in with; encrypting the calendar
+                does not change that.
+              </InfoEntry>
+            </>
+          ),
+          rows: [
+            {
+              label: "Live copy",
+              keywords: "sync cloud file mirror off",
+              description: "Only one live copy at a time",
+              control: <Segmented value={copy} onChange={chooseCopy} options={copyOptions} />,
+            },
+            ...(copy === "cloud" ? cloudRows() : copy === "file" ? mirrorRows() : []),
+          ],
+        },
+        {
+          title: "Subscriptions",
+          info: (
+            <p>
+              Public ICS subscriptions, mirrored read-only and refreshed on launch. A subscription's
+              events open read-only and bring no tasks
+            </p>
+          ),
+          rows: [
+            {
+              label: "Calendar feeds",
+              keywords: "ics subscribe url webcal feed",
+              description: "Read-only, refreshed on launch",
+              children: (
+                <>
+                  {subscriptions.map((calendar) => (
+                    <div key={calendar.id} className="flex items-center gap-2">
+                      <CalendarMark icon={calendar.icon} color={calendar.color} size={14} />
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="truncate text-[13px] text-ink">{calendar.name}</span>
+                        <span
+                          className={cn(
+                            "truncate text-[11px]",
+                            calendar.feed?.error ? "text-danger" : "text-ink-3",
+                          )}
+                          title={calendar.feed?.error || calendar.feed?.url}
+                        >
+                          {pulling === calendar.id
+                            ? "Pulling…"
+                            : calendar.feed?.error || relativeAge(calendar.feed?.fetchedAt ?? 0)}
+                        </span>
+                      </span>
+                      <IconButton
+                        label={`Refresh ${calendar.name}`}
+                        onClick={() => void pull(calendar)}
+                      >
+                        <RefreshCw size={13} strokeWidth={1.75} />
+                      </IconButton>
+                      <IconButton
+                        label={`Remove ${calendar.name}`}
+                        onClick={() => store.removeCalendar(calendar.id)}
+                      >
+                        <Trash2 size={13} strokeWidth={1.75} />
+                      </IconButton>
+                    </div>
+                  ))}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <TextField
+                      type="url"
+                      inputMode="url"
+                      value={feedUrl}
+                      onChange={setFeedUrl}
+                      onEnter={() => void addFeed()}
+                      label="Feed URL"
+                      placeholder="https://…/basic.ics"
+                      className="flex-1 basis-[140px]"
+                    />
+                    <Button
+                      variant="primary"
+                      onClick={() => void addFeed()}
+                      disabled={!feedUrl.trim()}
+                    >
+                      Add
+                    </Button>
+                  </div>
+                </>
+              ),
+            },
+          ],
+        },
+        {
+          title: "Images",
+          rows: [
+            {
+              label: "Save face",
+              keywords: "svg png export image screenshot",
+              children: <SaveFace />,
+            },
+          ],
+        },
+        /* Only when there is something to say: after the travel notice was
+           answered with "move", or on a browser that never travelled, nothing
+           carries a stamp and a row offering to clear nothing is worse than
+           no row. */
+        ...(stampCount > 0
+          ? [
+              {
+                title: "Timezone stamps",
+                rows: [
+                  {
+                    label: "Stamped events",
+                    keywords: "zones travel clear stamps timezone",
+                    description: `Stamped on arrival from ${stampPlaces.join(", ")}`,
+                    control: (
+                      <Button
+                        icon={<RotateCcw size={13} strokeWidth={1.75} />}
+                        onClick={clearStamps}
+                      >
+                        Clear {stampCount} {stampPlaces.length === 1 ? `${stampPlaces[0]} ` : ""}
+                        stamp{stampCount === 1 ? "" : "s"}
+                      </Button>
+                    ),
+                  },
+                ],
+              },
+            ]
+          : []),
+      ],
+    },
+    {
+      id: "about",
+      label: "About",
+      icon: Info,
+      cards: [
+        {
+          title: "About",
+          rows: [
+            {
+              label: "Tour",
+              keywords: "help learn views guide",
+              control: (
+                <Button
+                  variant="link"
+                  href="/tour/"
+                  icon={<ArrowUpRight size={13} strokeWidth={1.75} />}
+                >
+                  Learn the four views
+                </Button>
+              ),
+            },
+            {
+              label: "Manifesto",
+              keywords: "why circle argument",
+              control: (
+                <Button
+                  variant="link"
+                  href="/manifesto/"
+                  icon={<ArrowUpRight size={13} strokeWidth={1.75} />}
+                >
+                  Why a day is a circle
+                </Button>
+              ),
+            },
+            // Nothing to offer a reader whose system has asked for no motion:
+            // the sweep is the whole of it, and a button that plays nothing is
+            // worse than an absent one.
+            ...(reducedMotion
+              ? []
+              : [
+                  {
+                    label: "Intro",
+                    keywords: "animation replay first visit",
+                    control: (
+                      <Button
+                        icon={<RotateCcw size={13} strokeWidth={1.75} />}
+                        onClick={actions.replayIntro}
+                      >
+                        Play again
+                      </Button>
+                    ),
+                  },
+                ]),
+          ],
+        },
+      ],
+    },
+  ];
+
+  /** The search, over the same list the pages render: a row matches on its
+   *  own words, the words its card is filed under, and the page it lives on,
+   *  so "backup" finds the whole Backup card and "weather" finds one row. */
+  const needle = query.trim().toLowerCase();
+  const found = needle
+    ? pages.flatMap((page) =>
+        page.cards
+          .map((card) => ({
+            page,
+            card,
+            rows: card.rows.filter((row) =>
+              [
+                row.label,
+                row.keywords ?? "",
+                typeof row.description === "string" ? row.description : "",
+                card.title,
+                page.label,
+              ]
+                .join(" ")
+                .toLowerCase()
+                .includes(needle),
+            ),
+          }))
+          .filter((group) => group.rows.length > 0),
       )
-    ) : null;
+    : [];
+
+  const current = pages.find((page) => page.id === tab) ?? pages[0];
 
   return (
     <AnimatePresence>
@@ -880,17 +2580,32 @@ export default function Settings({
                trap needs to keep Tab inside. */
             tabIndex={-1}
             onClick={(e) => e.stopPropagation()}
-            className="relative flex max-h-[min(900px,92vh)] min-h-[min(560px,82vh)] w-[min(1240px,94vw)] flex-col overflow-hidden rounded-[14px] border border-hairline bg-surface shadow-[0_32px_80px_-20px_rgba(0,0,0,0.9)]"
+            /* One height, whatever the page holds: a card is scrolled, never
+               fitted, so a tab with three rows and a tab with twelve leave
+               the panel exactly where it was. A dialog that resizes under
+               the pointer makes the tab rail move while it is being used. */
+            className="relative flex h-[min(900px,88vh)] w-[min(940px,94vw)] flex-col overflow-hidden rounded-[14px] border border-hairline bg-surface shadow-[0_32px_80px_-20px_rgba(0,0,0,0.9)]"
             initial={reducedMotion ? false : { opacity: 0, scale: 0.97 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={reducedMotion ? undefined : { opacity: 0, scale: 0.97 }}
             transition={{ duration: 0.18, ease: EASE }}
           >
-            <div className="flex shrink-0 items-center justify-between border-b border-hairline px-4 py-3">
+            <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-hairline px-4 py-3">
               <h2 className="text-[17px] font-medium text-ink">Settings</h2>
-              <span className="flex items-center gap-3">
-                <span className="caption hidden sm:inline">
-                  <Kbd>Esc</Kbd> to close
+              <span className="ml-auto flex items-center gap-3">
+                <span className="relative flex w-[min(220px,42vw)] items-center">
+                  <Search
+                    size={13}
+                    strokeWidth={1.75}
+                    className="pointer-events-none absolute left-2 text-ink-3"
+                  />
+                  <TextField
+                    value={query}
+                    onChange={setQuery}
+                    label="Search settings"
+                    placeholder="Search settings"
+                    className="w-full pl-7"
+                  />
                 </span>
                 <IconButton label="Close settings" onClick={onClose}>
                   <X size={15} strokeWidth={1.75} />
@@ -908,10 +2623,10 @@ export default function Settings({
               <div
                 role="tablist"
                 aria-label="Settings sections"
-                className="flex shrink-0 gap-0.5 border-b border-hairline p-2 sm:w-[150px] sm:flex-col sm:gap-1 sm:border-r sm:border-b-0"
+                className="no-scrollbar flex shrink-0 gap-0.5 overflow-x-auto border-b border-hairline p-2 sm:w-[150px] sm:flex-col sm:gap-1 sm:overflow-x-visible sm:border-r sm:border-b-0"
               >
                 {TABS.map(({ id, label, icon: Icon }) => {
-                  const on = id === tab;
+                  const on = id === tab && !needle;
                   return (
                     <button
                       key={id}
@@ -920,11 +2635,14 @@ export default function Settings({
                       role="tab"
                       aria-selected={on}
                       aria-controls="settings-tab-panel"
-                      tabIndex={on ? 0 : -1}
-                      onClick={() => setTab(id)}
+                      tabIndex={id === tab ? 0 : -1}
+                      onClick={() => {
+                        setTab(id);
+                        setQuery("");
+                      }}
                       onKeyDown={onTabKey}
                       className={cn(
-                        "flex flex-1 flex-col items-center gap-1 rounded-[8px] px-1 py-1.5 transition-colors",
+                        "flex flex-1 shrink-0 flex-col items-center gap-1 rounded-[8px] px-1 py-1.5 transition-colors",
                         "sm:h-8 sm:flex-none sm:flex-row sm:justify-start sm:gap-2 sm:px-2.5 sm:py-0 sm:pointer-coarse:h-10",
                         on
                           ? "bg-(--veil-05) text-ink"
@@ -942,1349 +2660,50 @@ export default function Settings({
                 })}
               </div>
 
-              {/* Two elements, still: the scroll container may not *be* the
-                  multi-column box. With a definite height Firefox fragments a
-                  multicol scroller along the inline axis — extra columns past
-                  the right edge, `.no-scrollbar` hiding the evidence — where
-                  Chromium grows it downwards. The inner box has auto height,
-                  so there is no fragmentainer to overflow and the scroll stays
-                  vertical in every browser. Keyed by tab: the remount resets
-                  the scroll, so no tab inherits another's position. */}
+              {/* One centred column of cards, not balanced columns: a settings
+                  row is a sentence with a control at the end of it, and a
+                  320px column turned every one of them into three lines.
+                  Keyed by tab (and by "search") so the remount resets the
+                  scroll: no page inherits another's position. */}
               <motion.div
-                key={tab}
+                key={needle ? "search" : tab}
                 role="tabpanel"
                 id="settings-tab-panel"
                 aria-labelledby={`settings-tab-${tab}`}
-                className="no-scrollbar min-w-0 flex-1 overflow-y-auto p-2.5 [--field-label:80px] sm:p-3 sm:[--field-label:88px]"
+                className="no-scrollbar min-w-0 flex-1 overflow-y-auto p-2.5 sm:p-4"
                 initial={reducedMotion ? false : { opacity: 0, y: 4 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.14, ease: EASE }}
               >
-                <div className="columns-[320px] gap-3">
-                  {tab === "face" && (
-                    <>
-                      <Section
-                        title="Theme"
+                <div className="mx-auto w-full max-w-[680px]">
+                  {needle ? (
+                    found.length === 0 ? (
+                      <p className="caption px-1 py-4">Nothing here matches “{query.trim()}”</p>
+                    ) : (
+                      found.map(({ page, card, rows }) => (
+                        <Card
+                          key={`${page.id}-${card.title}`}
+                          title={`${page.label} · ${card.title}`}
+                          rows={rows}
+                        />
+                      ))
+                    )
+                  ) : (
+                    current.cards.map((card) => (
+                      <Card
+                        key={card.title}
+                        title={card.title}
+                        info={card.info}
                         onInfo={setInfo}
-                        info={
-                          <p>
-                            Chrome comes in three greyscales; a slider is a thousand faces nobody
-                            tested. Event colours stay the same on all of them. Colour belongs to
-                            events; the theme only moves the ground they sit on
-                          </p>
-                        }
-                      >
-                        <FieldRow label="Chrome" last>
-                          <Segmented
-                            value={theme}
-                            onChange={store.setTheme}
-                            options={[
-                              { id: "midnight" as const, label: "Midnight" },
-                              { id: "ember" as const, label: "Ember" },
-                              { id: "paper" as const, label: "Paper" },
-                            ]}
-                          />
-                        </FieldRow>
-                      </Section>
-
-                      <Section
-                        title="Dial"
-                        onInfo={setInfo}
-                        info={
-                          <>
-                            <InfoEntry name="Totals">
-                              Booked and free hours, printed on the face. Booked counts the whole
-                              day; free only your waking hours.
-                            </InfoEntry>
-                            <InfoEntry name="Moon">
-                              The selected day's moon, in the sidebar or on the dial. The centre
-                              position sits below the readout and agenda.
-                            </InfoEntry>
-                            <InfoEntry name="Daily note">
-                              A Markdown note for the selected day, saved as you type. The icon
-                              opens the note; its position is independent of the moon and totals.
-                            </InfoEntry>
-                            <InfoEntry name="Countdown">
-                              The wait to the next timed event, or to the next deadline. It counts
-                              to an event's end while that event is running.
-                            </InfoEntry>
-                            <InfoEntry name="Due tasks">
-                              How many tasks are overdue and how many are due today, with the most
-                              urgent one named.
-                            </InfoEntry>
-                            <InfoEntry name="Streak">
-                              Consecutive days with something on one calendar of yours, counted back
-                              from today.
-                            </InfoEntry>
-                            <InfoEntry name="Weather">
-                              The only thing circal fetches from anywhere but your own machine, and
-                              it is off until you switch it on. Your browser asks Open-Meteo about
-                              your place, rounded to two decimals.
-                            </InfoEntry>
-                            <InfoEntry name="Daylight left">
-                              How much daylight the day has left where you are, or when the sun
-                              comes back.
-                            </InfoEntry>
-                            <InfoEntry name="Arc names">
-                              When an event's name is drawn along its arc.
-                            </InfoEntry>
-                            <InfoEntry name="Join adjacent events">
-                              Back-to-back events in the same lane meet with a thin divider. Each
-                              event stays separate.
-                            </InfoEntry>
-                            <InfoEntry name="Event marks">
-                              On, an event with no mark of its own borrows its calendar's. Sensible
-                              with one calendar per kind of thing; redundant with one per person.
-                            </InfoEntry>
-                          </>
-                        }
-                      >
-                        <FieldRow label="Clock">
-                          <Segmented
-                            value={clock}
-                            onChange={actions.setClock}
-                            options={[
-                              { id: "12h" as const, label: "12 h" },
-                              { id: "24h" as const, label: "24 h" },
-                            ]}
-                          />
-                        </FieldRow>
-                        <FieldRow label="Totals">
-                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
-                            <Toggle
-                              label="On"
-                              name="Day totals"
-                              checked={totals}
-                              onChange={(on) => store.setToggle("totals", on)}
-                            />
-                            {totals && (
-                              <PositionField
-                                value={totalsAt}
-                                onChange={store.setTotalsAt}
-                                options={positionOptions("totals")}
-                                label="Where the totals sit"
-                              />
-                            )}
-                          </div>
-                        </FieldRow>
-                        <FieldRow label="Moon">
-                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
-                            <Toggle
-                              label="Phase"
-                              name="Moon phase"
-                              checked={moon}
-                              onChange={(on) => store.setToggle("moon", on)}
-                            />
-                            {moon && (
-                              <>
-                                <Segmented
-                                  value={moonAt === "sidebar" ? "sidebar" : "dial"}
-                                  onChange={(value) =>
-                                    store.setMoonAt(
-                                      value === "sidebar"
-                                        ? "sidebar"
-                                        : moonAt === "sidebar"
-                                          ? availableDialPosition(settings, "moon", "bottom-right")
-                                          : moonAt,
-                                    )
-                                  }
-                                  options={[
-                                    { id: "sidebar" as const, label: "Sidebar" },
-                                    { id: "dial" as const, label: "Dial" },
-                                  ]}
-                                />
-                                {moonAt !== "sidebar" && (
-                                  <PositionField
-                                    value={moonAt}
-                                    onChange={store.setMoonAt}
-                                    options={positionOptions("moon")}
-                                    label="Where the moon sits"
-                                  />
-                                )}
-                                <Segmented
-                                  value={moonDetail}
-                                  onChange={store.setMoonDetail}
-                                  options={[
-                                    { id: "icon" as const, label: "Icon" },
-                                    { id: "icon-text" as const, label: "Icon + text" },
-                                  ]}
-                                />
-                              </>
-                            )}
-                          </div>
-                        </FieldRow>
-                        <FieldRow label="Daily note">
-                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
-                            <Toggle
-                              label="On"
-                              name="Daily note"
-                              checked={dailyNote}
-                              onChange={(on) => store.setToggle("dailyNote", on)}
-                            />
-                            {dailyNote && (
-                              <>
-                                <PositionField
-                                  value={dailyNoteAt}
-                                  onChange={store.setDailyNoteAt}
-                                  options={positionOptions("dailyNote")}
-                                  label="Where the daily note sits"
-                                />
-                                <Select
-                                  value={dailyNoteFont}
-                                  onChange={store.setDailyNoteFont}
-                                  label="Daily note font"
-                                  className="max-w-full pointer-coarse:min-h-9"
-                                  options={[
-                                    { value: "default", label: "Default" },
-                                    { value: "libron", label: "Libron" },
-                                    { value: "handwritten", label: "Handwritten" },
-                                  ]}
-                                />
-                              </>
-                            )}
-                          </div>
-                        </FieldRow>
-                        <FieldRow label="Countdown">
-                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
-                            <Toggle
-                              label="On"
-                              name="Countdown"
-                              checked={countdown}
-                              onChange={(on) => store.setToggle("countdown", on)}
-                            />
-                            {countdown && (
-                              <>
-                                <PositionField
-                                  value={countdownAt}
-                                  onChange={(at) => store.setDialItemAt("countdown", at)}
-                                  options={positionOptions("countdown")}
-                                  label="Where the countdown sits"
-                                />
-                                <Segmented
-                                  value={countdownTo}
-                                  onChange={store.setCountdownTo}
-                                  options={[
-                                    { id: "event" as const, label: "Event" },
-                                    { id: "deadline" as const, label: "Deadline" },
-                                  ]}
-                                />
-                              </>
-                            )}
-                          </div>
-                        </FieldRow>
-                        <FieldRow label="Due tasks">
-                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
-                            <Toggle
-                              label="On"
-                              name="Due tasks"
-                              checked={dueTasks}
-                              onChange={(on) => store.setToggle("dueTasks", on)}
-                            />
-                            {dueTasks && (
-                              <PositionField
-                                value={dueTasksAt}
-                                onChange={(at) => store.setDialItemAt("dueTasks", at)}
-                                options={positionOptions("dueTasks")}
-                                label="Where the due tasks sit"
-                              />
-                            )}
-                          </div>
-                        </FieldRow>
-                        <FieldRow label="Streak">
-                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
-                            <Toggle
-                              label="On"
-                              name="Streak"
-                              checked={streak}
-                              onChange={(on) => store.setToggle("streak", on)}
-                            />
-                            {streak && (
-                              <>
-                                <PositionField
-                                  value={streakAt}
-                                  onChange={(at) => store.setDialItemAt("streak", at)}
-                                  options={positionOptions("streak")}
-                                  label="Where the streak sits"
-                                />
-                                <Select
-                                  value={streakCalendar}
-                                  onChange={store.setStreakCalendar}
-                                  label="Calendar the streak counts"
-                                  className="max-w-full pointer-coarse:min-h-9"
-                                  options={[
-                                    { value: "", label: "No calendar" },
-                                    // A subscription is counted by somebody
-                                    // else; a streak is yours.
-                                    ...calendars
-                                      .filter((c) => !c.feed)
-                                      .map((c) => ({ value: c.id, label: c.name })),
-                                  ]}
-                                />
-                              </>
-                            )}
-                          </div>
-                        </FieldRow>
-                        <FieldRow label="Weather">
-                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
-                            <Toggle
-                              label="On"
-                              name="Weather"
-                              checked={weather}
-                              onChange={(on) => store.setToggle("weather", on)}
-                            />
-                            {weather && (
-                              <>
-                                <PositionField
-                                  value={weatherAt}
-                                  onChange={(at) => store.setDialItemAt("weather", at)}
-                                  options={positionOptions("weather")}
-                                  label="Where the weather sits"
-                                />
-                                <Segmented
-                                  value={weatherExtra}
-                                  onChange={store.setWeatherExtra}
-                                  options={[
-                                    { id: "none" as const, label: "None" },
-                                    { id: "uv" as const, label: "UV" },
-                                    { id: "air" as const, label: "Air" },
-                                  ]}
-                                />
-                              </>
-                            )}
-                            <p className="caption w-full">
-                              {place
-                                ? `While this is on, your browser asks Open-Meteo for the forecast at ${place.label}, rounded to two decimals. Nothing else is sent, and nothing is asked while it is off.`
-                                : "No place is set, so there is nothing to ask about. Choose one under Lightcycle first."}
-                            </p>
-                          </div>
-                        </FieldRow>
-                        <FieldRow label="Daylight left">
-                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
-                            <Toggle
-                              label="On"
-                              name="Daylight left"
-                              checked={lightLeft}
-                              onChange={(on) => store.setToggle("lightLeft", on)}
-                            />
-                            {lightLeft && (
-                              <PositionField
-                                value={lightLeftAt}
-                                onChange={(at) => store.setDialItemAt("lightLeft", at)}
-                                options={positionOptions("lightLeft")}
-                                label="Where the daylight reading sits"
-                              />
-                            )}
-                          </div>
-                        </FieldRow>
-                        <FieldRow label="Arc names">
-                          <Segmented
-                            value={arcLabels}
-                            onChange={store.setArcLabels}
-                            options={[
-                              { id: "always" as const, label: "Always" },
-                              { id: "hover" as const, label: "Hover" },
-                              { id: "off" as const, label: "Off" },
-                            ]}
-                          />
-                        </FieldRow>
-                        <FieldRow label="Arcs">
-                          <Toggle
-                            label="Join adjacent events"
-                            checked={joinAdjacent}
-                            onChange={(on) => store.setToggle("joinAdjacent", on)}
-                          />
-                        </FieldRow>
-                        {/* "Event marks", not "Marks": the Life card has a
-                          Marks row of its own, about milestone rings. One
-                          label per meaning, or the panel stops being a map. */}
-                        <FieldRow label="Event marks" last>
-                          <Toggle
-                            label="Inherit"
-                            name="Bare events show the calendar's mark"
-                            checked={inheritMarks}
-                            onChange={(on) => store.setToggle("inheritMarks", on)}
-                          />
-                        </FieldRow>
-                      </Section>
-
-                      <Section
-                        title="Rings"
-                        onInfo={setInfo}
-                        info={
-                          <>
-                            <InfoEntry name="2nd ring">
-                              Another timezone's hours on a ring of their own, measured against your
-                              clock, with that place's own daylight.
-                            </InfoEntry>
-                            <InfoEntry name="Lightcycle">
-                              Your place's daylight and moonlight on the rim, in place of the
-                              elapsed trail.
-                            </InfoEntry>
-                          </>
-                        }
-                      >
-                        <FieldRow label="2nd ring" align={secondZone ? "top" : "center"}>
-                          <Select
-                            value={secondZone}
-                            onChange={store.setSecondZone}
-                            label="Second timezone"
-                            className="flex-1"
-                            options={ZONE_OPTIONS}
-                          />
-                          {secondZone && (
-                            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                              <Toggle
-                                label="City name"
-                                checked={showZoneName}
-                                onChange={(on) => store.setToggle("showZoneName", on)}
-                              />
-                              <Toggle
-                                label="Offset"
-                                checked={showZoneOffset}
-                                onChange={(on) => store.setToggle("showZoneOffset", on)}
-                              />
-                              {zonePlace && (
-                                <>
-                                  <Toggle
-                                    label="Daylight"
-                                    name="Second ring daylight"
-                                    checked={zoneDaylight}
-                                    onChange={(on) => store.setToggle("zoneDaylight", on)}
-                                  />
-                                  <Toggle
-                                    label="Moonlight"
-                                    name="Second ring moonlight"
-                                    checked={zoneMoonlight}
-                                    onChange={(on) => store.setToggle("zoneMoonlight", on)}
-                                  />
-                                </>
-                              )}
-                            </div>
-                          )}
-                        </FieldRow>
-
-                        <FieldRow label="Lightcycle" align={place ? "top" : "center"} last>
-                          <Select
-                            value={place?.zone ?? ""}
-                            onChange={pickPlace}
-                            label="Place"
-                            className="flex-1"
-                            options={LIGHTCYCLE_OPTIONS}
-                          />
-                          {place && (
-                            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                              <Toggle
-                                label="Daylight"
-                                checked={daylight}
-                                onChange={(on) => store.setToggle("daylight", on)}
-                              />
-                              <Toggle
-                                label="Moonlight"
-                                checked={moonlight}
-                                onChange={(on) => store.setToggle("moonlight", on)}
-                              />
-                            </div>
-                          )}
-                          {place && (
-                            <span className="caption tabular-nums">
-                              {sun?.polar === "day"
-                                ? "Midnight sun"
-                                : sun?.polar === "night"
-                                  ? "Polar night"
-                                  : sun?.sunrise != null && sun.sunset != null
-                                    ? `${formatTimeShort(atMinutes(new Date(), sun.sunrise), clock)} – ${formatTimeShort(atMinutes(new Date(), sun.sunset), clock)}`
-                                    : "No sunrise today"}
-                            </span>
-                          )}
-                        </FieldRow>
-                      </Section>
-
-                      {/* Ambient is a display mode, so what it shows is its own
-                        question — and every switch here can only take away what
-                        the working face already draws. */}
-                      <Section
-                        title="Ambient"
-                        onInfo={setInfo}
-                        info={
-                          <>
-                            <InfoEntry name="Ambient">
-                              Chrome away, dial to the window. A display mode: its switches only
-                              take away what the working face already draws.
-                            </InfoEntry>
-                            <InfoEntry name="Starts">
-                              After this long with no input, the dial goes ambient on its own.
-                            </InfoEntry>
-                          </>
-                        }
-                      >
-                        <FieldRow label="Starts" align="top">
-                          <Select
-                            value={String(ambientAfter)}
-                            onChange={(next) => store.setAmbientAfter(Number(next))}
-                            label="Start ambient after"
-                            options={AMBIENT_OPTIONS}
-                          />
-                          <span className="caption">
-                            Chrome away, dial to the window. <Kbd>F</Kbd>, or <Kbd>⇧F</Kbd> for the
-                            whole screen
-                          </span>
-                        </FieldRow>
-                        {/* Every one of these annotates something that has to
-                          exist first, so with a bare dial the row is not empty —
-                          it is not there. */}
-                        {(place || secondZone) && (
-                          <FieldRow label="Shows" align="top">
-                            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                              {place && (
-                                <>
-                                  <Toggle
-                                    label="Daylight"
-                                    name="Ambient daylight"
-                                    checked={ambientDaylight}
-                                    onChange={(on) => store.setToggle("ambientDaylight", on)}
-                                  />
-                                  <Toggle
-                                    label="Moonlight"
-                                    name="Ambient moonlight"
-                                    checked={ambientMoonlight}
-                                    onChange={(on) => store.setToggle("ambientMoonlight", on)}
-                                  />
-                                  <Toggle
-                                    label="Dusk dim"
-                                    name="Dim with the lightcycle"
-                                    checked={ambientDim}
-                                    onChange={(on) => store.setToggle("ambientDim", on)}
-                                  />
-                                </>
-                              )}
-                              {secondZone && (
-                                <Toggle
-                                  label="2nd ring"
-                                  name="Second ring in ambient"
-                                  checked={ambientZoneRing}
-                                  onChange={(on) => store.setToggle("ambientZoneRing", on)}
-                                />
-                              )}
-                            </div>
-                          </FieldRow>
-                        )}
-                        <FieldRow label="Arc names" last>
-                          <Segmented
-                            value={ambientArcLabels}
-                            onChange={store.setAmbientArcLabels}
-                            options={[
-                              { id: "always" as const, label: "Always" },
-                              { id: "hover" as const, label: "Hover" },
-                              { id: "off" as const, label: "Off" },
-                            ]}
-                          />
-                        </FieldRow>
-                      </Section>
-
-                      <Section
-                        title="Feedback"
-                        onInfo={setInfo}
-                        info={
-                          <>
-                            <InfoEntry name="Sound">
-                              A click as a drag crosses a step; a sound per key.
-                            </InfoEntry>
-                            <InfoEntry name="Vibration">
-                              The same cues as a pulse. Offered only where the device has a motor.
-                            </InfoEntry>
-                          </>
-                        }
-                      >
-                        <FieldRow label="Cues" align="top" last>
-                          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                            <Toggle
-                              label="Sound"
-                              checked={tickSound}
-                              onChange={(on) => store.setToggle("tickSound", on)}
-                            />
-                            {vibrates && (
-                              <Toggle
-                                label="Vibration"
-                                checked={tickHaptics}
-                                onChange={(on) => store.setToggle("tickHaptics", on)}
-                              />
-                            )}
-                          </div>
-                        </FieldRow>
-                      </Section>
-                    </>
-                  )}
-
-                  {tab === "views" && (
-                    <>
-                      <Section
-                        title="Week"
-                        onInfo={setInfo}
-                        info={
-                          <p>
-                            One setting moves the week strip, the mini-month and the life grid's
-                            columns together, so no surface can disagree about where a week starts
-                          </p>
-                        }
-                      >
-                        <FieldRow label="Starts on" last>
-                          <Segmented
-                            value={String(weekStart) as "1" | "0" | "6"}
-                            onChange={(next) => store.setWeekStart(Number(next) as WeekStart)}
-                            options={[
-                              { id: "1" as const, label: "MON" },
-                              { id: "0" as const, label: "SUN" },
-                              { id: "6" as const, label: "SAT" },
-                            ]}
-                          />
-                        </FieldRow>
-                      </Section>
-
-                      <Section
-                        title="Year"
-                        onInfo={setInfo}
-                        info={
-                          <p>
-                            A line of yours, printed inside the ring under the year. Empty leaves it
-                            bare, and it shows only at rest; pointing at a day replaces it with that
-                            day's readout
-                          </p>
-                        }
-                      >
-                        <FieldRow label="Quote" last>
-                          <input
-                            type="text"
-                            value={yearQuote}
-                            onChange={(e) => store.setYearQuote(e.target.value)}
-                            maxLength={YEAR_QUOTE_MAX}
-                            placeholder="Say something"
-                            aria-label="The line under the year ring"
-                            className="h-8 w-full min-w-0 rounded-[8px] bg-surface-2 px-2 text-[13px] text-ink placeholder:text-ink-3"
-                          />
-                        </FieldRow>
-                      </Section>
-
-                      <Section
-                        title="Life"
-                        onInfo={setInfo}
-                        info={
-                          <>
-                            <InfoEntry name="Span">
-                              Birth date to life expectancy, one dot per day. The date stays in this
-                              browser, with your calendar.
-                            </InfoEntry>
-                            <InfoEntry name="Marks">
-                              Rings the round days: the ten-thousandth, the twenty-thousandth, the
-                              midpoint. Click one for what it means.
-                            </InfoEntry>
-                            <InfoEntry name="Loupe">
-                              Point at a day and its whole year comes up on a card, big enough to
-                              read and to drag a range across.
-                            </InfoEntry>
-                          </>
-                        }
-                      >
-                        <FieldRow label="Span" align="top">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <DateField
-                              label="Date of birth"
-                              value={birth}
-                              onChange={(next) => store.setLife(next, lifeExpectancy)}
-                              min="1900-01-01"
-                              max={dayKey(new Date())}
-                              className="w-[150px]"
-                            >
-                              <span className="truncate tabular-nums">
-                                {birthDate ? formatLifeDate(birthDate) : "Not set"}
-                              </span>
-                            </DateField>
-                            <NumberField
-                              label="Life expectancy in years"
-                              value={lifeExpectancy}
-                              onChange={(next) => store.setLife(birth, next)}
-                              suffix="years"
-                              min={LIFE_EXPECTANCY_RANGE.min}
-                              max={LIFE_EXPECTANCY_RANGE.max}
-                            />
-                          </div>
-                          <span className="caption tabular-nums">
-                            {span
-                              ? `${formatCount(span.days)} days, one dot each, ending around ${formatLifeDate(span.death)}`
-                              : "One dot per day for a whole life"}
-                          </span>
-                        </FieldRow>
-                        <FieldRow label="Marks">
-                          <Toggle
-                            label="Milestones"
-                            checked={milestones}
-                            onChange={(on) => store.setToggle("milestones", on)}
-                          />
-                        </FieldRow>
-                        <FieldRow label="Loupe" last>
-                          <Toggle
-                            label="Magnify the year"
-                            checked={lifeLoupe}
-                            onChange={(on) => store.setToggle("lifeLoupe", on)}
-                          />
-                        </FieldRow>
-                      </Section>
-                    </>
-                  )}
-
-                  {tab === "events" && (
-                    <>
-                      <Section
-                        title="Defaults"
-                        onInfo={setInfo}
-                        info={
-                          <>
-                            <InfoEntry name="Length">
-                              The span a new event starts with when nothing names one.
-                            </InfoEntry>
-                            <InfoEntry name="Calendar">
-                              Where new events and tasks are created unless you choose a calendar.
-                              Subscriptions are read-only and never offered.
-                            </InfoEntry>
-                          </>
-                        }
-                      >
-                        <FieldRow label="Length">
-                          <NumberField
-                            label="Default event length"
-                            value={defaultDuration}
-                            onChange={store.setDefaultDuration}
-                            suffix="min"
-                            min={MIN_DURATION}
-                            max={MINUTES_PER_DAY}
-                          />
-                        </FieldRow>
-                        <FieldRow label="Calendar" last>
-                          <Select
-                            label="Calendar for new events and tasks"
-                            value={defaultCalendarId(calendars, defaultCalendar)}
-                            onChange={store.setDefaultCalendar}
-                            options={calendars
-                              .filter((c) => !c.feed)
-                              .map((c) => ({ value: c.id, label: c.name }))}
-                          />
-                        </FieldRow>
-                      </Section>
-
-                      <Section
-                        title="Day"
-                        onInfo={setInfo}
-                        info={
-                          <>
-                            <InfoEntry name="Hours">
-                              What "free" means here: the dial's totals line and the palette's slot
-                              search both measure free time against these hours
-                            </InfoEntry>
-                            <InfoEntry name="Auto-schedule">
-                              Plans your unplanned tasks into free gaps by itself, once on load and
-                              when a task arrives: soonest deadline first, inside these hours, never
-                              over a block you placed. The sidebar's Fill free time runs the same
-                              rule by hand
-                            </InfoEntry>
-                          </>
-                        }
-                      >
-                        <FieldRow label="Hours">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <TimeField
-                              label="Waking hours start"
-                              clock={clock}
-                              value={atMinutes(new Date(), wakingFrom)}
-                              onCommit={(minutes) => store.setWaking(minutes, wakingTo)}
-                            />
-                            <span className="text-ink-3">–</span>
-                            <TimeField
-                              label="Waking hours end"
-                              clock={clock}
-                              value={atMinutes(new Date(), wakingTo)}
-                              onCommit={(minutes) => store.setWaking(wakingFrom, minutes)}
-                            />
-                          </div>
-                        </FieldRow>
-                        <FieldRow label="Tasks" last>
-                          <Toggle
-                            label="Auto-schedule"
-                            checked={autoSchedule}
-                            onChange={(on) => store.setToggle("autoSchedule", on)}
-                          />
-                        </FieldRow>
-                      </Section>
-
-                      <Section
-                        title="Reminders"
-                        onInfo={setInfo}
-                        info={
-                          <p>
-                            Reminders fire only while circal is open: with the tab closed they would
-                            need a server pushing them at you, and circal runs nowhere but this
-                            browser. All-day events never fire; timed tasks do
-                          </p>
-                        }
-                      >
-                        <FieldRow label="Notify" align="top" last>
-                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
-                            <Toggle
-                              label="On"
-                              name="Notify before an event starts"
-                              checked={remind}
-                              onChange={(on) => void toggleRemind(on)}
-                            />
-                            {remind && (
-                              <Select
-                                value={String(remindLead)}
-                                onChange={(next) => store.setRemindLead(Number(next))}
-                                label="How much warning"
-                                options={REMIND_OPTIONS}
-                              />
-                            )}
-                          </div>
-                          <span className="caption">Only while circal is open, in this tab</span>
-                        </FieldRow>
-                      </Section>
-                    </>
-                  )}
-
-                  {tab === "data" && (
-                    <>
-                      <Section
-                        title="Data"
-                        onInfo={setInfo}
-                        info={
-                          <>
-                            <InfoEntry name="Feeds">
-                              Public ICS subscriptions, mirrored read-only and refreshed on launch.
-                            </InfoEntry>
-                            <InfoEntry name="Backup">
-                              Events live in this browser, and "Clear site data" erases them.
-                              Without a live mirror or cloud copy, a backup is the only copy that
-                              survives it.
-                            </InfoEntry>
-                            <InfoEntry name="Nudge">
-                              A line on the main screen when no backup has been saved in a while,
-                              with a button that saves one. It shows even while a mirror or cloud
-                              copy is live: a synced copy passes on a mistake as faithfully as an
-                              edit, and only a saved file stays as it was.
-                            </InfoEntry>
-                          </>
-                        }
-                      >
-                        <FieldRow label="Feeds" align="top">
-                          {subscriptions.length === 0 && (
-                            <span className="caption">
-                              Paste a public ICS link. Read-only, refreshed on launch
-                            </span>
-                          )}
-                          {subscriptions.map((calendar) => (
-                            <div key={calendar.id} className="flex items-center gap-2">
-                              <CalendarMark icon={calendar.icon} color={calendar.color} size={14} />
-                              <span className="flex min-w-0 flex-1 flex-col">
-                                <span className="truncate text-[13px] text-ink">
-                                  {calendar.name}
-                                </span>
-                                <span
-                                  className={feedMetaClass(calendar.feed?.error)}
-                                  title={calendar.feed?.error || calendar.feed?.url}
-                                >
-                                  {pulling === calendar.id
-                                    ? "PULLING…"
-                                    : calendar.feed?.error ||
-                                      relativeAge(calendar.feed?.fetchedAt ?? 0)}
-                                </span>
-                              </span>
-                              <IconButton
-                                label={`Refresh ${calendar.name}`}
-                                onClick={() => pull(calendar)}
-                              >
-                                <RefreshCw size={13} strokeWidth={1.75} />
-                              </IconButton>
-                              <IconButton
-                                label={`Remove ${calendar.name}`}
-                                onClick={() => store.removeCalendar(calendar.id)}
-                              >
-                                <Trash2 size={13} strokeWidth={1.75} />
-                              </IconButton>
-                            </div>
-                          ))}
-                          <div className="flex flex-wrap items-center gap-2">
-                            <TextField
-                              type="url"
-                              inputMode="url"
-                              value={feedUrl}
-                              onChange={setFeedUrl}
-                              onEnter={() => void addFeed()}
-                              label="Feed URL"
-                              placeholder="https://…/basic.ics"
-                              className="flex-1 basis-[140px]"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => void addFeed()}
-                              disabled={!feedUrl.trim()}
-                              className="h-8 shrink-0 rounded-[8px] border border-hairline bg-surface-2 px-3 text-[13px] text-ink transition-colors hover:bg-(--veil-10) disabled:pointer-events-none disabled:opacity-35"
-                            >
-                              Add
-                            </button>
-                          </div>
-                        </FieldRow>
-
-                        {/* Only when there is something to say: after the travel
-                          notice was answered with "move", or on a browser that
-                          never travelled, nothing carries a stamp and a row
-                          offering to clear nothing is worse than no row. */}
-                        {stampCount > 0 && (
-                          <FieldRow label="Zones" align="top">
-                            {/* The place is in the verb, not only in the
-                              sentence: "Clear 24 Berlin stamps" says what is
-                              about to happen where a bare number does not. */}
-                            <DataButton
-                              icon={<RotateCcw size={13} strokeWidth={1.75} />}
-                              onClick={clearStamps}
-                            >
-                              Clear {stampCount}{" "}
-                              {stampPlaces.length === 1 ? `${stampPlaces[0]} ` : ""}
-                              stamp{stampCount === 1 ? "" : "s"}
-                            </DataButton>
-                            {/* Says what the scope actually is, including the
-                              part it cannot tell apart: an imported .ics event
-                              naming one of these cities is indistinguishable
-                              from a stamped one. */}
-                            <span className="caption">
-                              Stamped when this browser arrived from {stampPlaces.join(", ")}.
-                              Cleared, they follow this browser's clock again; an imported event
-                              naming the same place is cleared with them
-                            </span>
-                          </FieldRow>
-                        )}
-
-                        <FieldRow label="Backup">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <DataButton
-                              icon={<Download size={13} strokeWidth={1.75} />}
-                              onClick={actions.exportIcs}
-                            >
-                              Export .ics
-                            </DataButton>
-                            <DataButton
-                              icon={<Download size={13} strokeWidth={1.75} />}
-                              onClick={actions.exportBackup}
-                            >
-                              Backup .json
-                            </DataButton>
-                            <DataButton
-                              icon={<Upload size={13} strokeWidth={1.75} />}
-                              onClick={actions.importFile}
-                            >
-                              Import…
-                            </DataButton>
-                          </div>
-                        </FieldRow>
-                        <FieldRow label="Save face" align="top">
-                          <SaveFace />
-                        </FieldRow>
-
-                        <FieldRow label="Nudge" last>
-                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
-                            <Toggle
-                              label="On"
-                              name="Warn when a backup is overdue"
-                              checked={backupNudge}
-                              onChange={(on) => store.setToggle("backupNudge", on)}
-                            />
-                            {backupNudge && (
-                              <Select
-                                value={String(backupInterval)}
-                                onChange={(next) => store.setBackupInterval(Number(next))}
-                                label="How long between backups"
-                                options={BACKUP_OPTIONS}
-                              />
-                            )}
-                          </div>
-                        </FieldRow>
-                      </Section>
-
-                      {/* Same subject as Backup above — the only copy of the
-                        user's calendar — but this copy is *live*: a file on
-                        disk the app keeps in sync. It is also the one surface
-                        an outside program (an AI assistant, a script) can read
-                        and write without circal growing a server. */}
-                      <Section
-                        title="Mirror"
-                        onInfo={setInfo}
-                        info={
-                          <>
-                            <InfoEntry name="Mirror">
-                              A live .json copy of the calendar in a file you choose, kept in sync
-                              as you edit. It survives "Clear site data", and a local AI assistant
-                              can read and write it; "Set up an assistant" walks through that.
-                            </InfoEntry>
-                            <InfoEntry name="One live copy">
-                              One live copy at a time: while the cloud copy is signed in, the file
-                              waits, and the other way round.
-                            </InfoEntry>
-                          </>
-                        }
-                      >
-                        <FieldRow label="File" align="top" last>
-                          {!canMirror ? (
-                            <span className="caption">
-                              This browser can't hold a file handle for a live mirror; a .json
-                              backup still works
-                            </span>
-                          ) : (
-                            <>
-                              {/* `DataButton`, not `ActionPill` — the pill is
-                                the top bar's vocabulary, where an icon is the
-                                whole control. These sit beside
-                                Export/Backup/Import and speak the same way. */}
-                              {mirrorStatus.state === "off" && (
-                                <DataButton
-                                  icon={<Link2 size={13} strokeWidth={1.75} />}
-                                  onClick={() => void mirror.connect()}
-                                  disabled={cloudEngaged}
-                                >
-                                  Connect a file…
-                                </DataButton>
-                              )}
-                              {mirrorStatus.state === "prompt" && (
-                                <>
-                                  <DataButton
-                                    icon={<Link2 size={13} strokeWidth={1.75} />}
-                                    onClick={() => void mirror.reconnect()}
-                                    disabled={cloudEngaged}
-                                  >
-                                    Resume
-                                  </DataButton>
-                                  <span className="caption truncate">{mirrorStatus.name}</span>
-                                </>
-                              )}
-                              {mirrorStatus.state === "live" && (
-                                <>
-                                  <span className="flex min-w-0 flex-col">
-                                    <span className="truncate text-[13px] text-ink">
-                                      {mirrorStatus.name}
-                                    </span>
-                                    <span className="caption tabular-nums">
-                                      synced {mirrorAge(mirrorStatus.at)}
-                                    </span>
-                                  </span>
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <DataButton
-                                      icon={<RefreshCw size={13} strokeWidth={1.75} />}
-                                      onClick={() => void mirror.syncNow()}
-                                    >
-                                      Sync now
-                                    </DataButton>
-                                    <DataButton
-                                      icon={<Unlink2 size={13} strokeWidth={1.75} />}
-                                      onClick={() => void mirror.disconnect()}
-                                    >
-                                      Disconnect
-                                    </DataButton>
-                                    {/* Anchor, not button — an assistant reads
-                                      this file once it is live, and setup is a
-                                      page, not an action. */}
-                                    <a
-                                      href="/assistant/?connection=file"
-                                      target="_blank"
-                                      rel="noopener"
-                                      className="flex h-8 w-fit items-center gap-1.5 rounded-[8px] border border-hairline bg-surface-2 px-2.5 text-[13px] text-ink transition-colors hover:bg-(--veil-10)"
-                                    >
-                                      <ArrowUpRight size={13} strokeWidth={1.75} />
-                                      Set up an assistant
-                                    </a>
-                                  </div>
-                                </>
-                              )}
-                              {mirrorStatus.state === "error" && (
-                                <>
-                                  {/* Plain `.caption`, not `text-danger`: a link
-                                    that is down is not a destructive action, and
-                                    the calendar is whole in `localStorage`
-                                    either way. */}
-                                  <span className="caption">{mirrorStatus.message}</span>
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <DataButton
-                                      icon={<Link2 size={13} strokeWidth={1.75} />}
-                                      onClick={() => void mirror.reconnect()}
-                                      disabled={cloudEngaged}
-                                    >
-                                      Resume
-                                    </DataButton>
-                                    <DataButton
-                                      icon={<Unlink2 size={13} strokeWidth={1.75} />}
-                                      onClick={() => void mirror.disconnect()}
-                                    >
-                                      Disconnect
-                                    </DataButton>
-                                  </div>
-                                </>
-                              )}
-                              {/* Why the verb above is dead rather than missing:
-                                the handle is still remembered and Disconnect is
-                                still the way out of it. */}
-                              {cloudEngaged && (
-                                <span className="caption">
-                                  One live copy at a time. Sign out of the cloud copy to mirror to a
-                                  file instead
-                                </span>
-                              )}
-                              {/* Said plainly, once, regardless of state: a
-                                property of the feature, not a warning that goes
-                                away once you already trust it. */}
-                              <span className="caption">
-                                Anything that can read the file can change your calendar
-                              </span>
-                            </>
-                          )}
-                        </FieldRow>
-                      </Section>
-
-                      {/* Absent, not disabled and not explained, where no
-                        project is configured: a fork that never set the two env
-                        vars should not learn from this panel that the feature
-                        exists. */}
-                      {canCloud && (
-                        <Section
-                          title="Cloud"
-                          onInfo={setInfo}
-                          info={
-                            <>
-                              <InfoEntry name="Cloud copy">
-                                One encrypted copy of this calendar on a server, so another device
-                                can read it. Signing in is a code by email, never a link to click.
-                              </InfoEntry>
-                              <InfoEntry name="Passphrase">
-                                Set once, typed on every new device. It seals the copy in this
-                                browser and is never sent; lose it and the cloud copy is lost, this
-                                browser's calendar is not.
-                              </InfoEntry>
-                              <InfoEntry name="Stay unlocked">
-                                Keeps the derived key on this device, never the passphrase. Anyone
-                                with this device and browser profile can then read and change the
-                                calendar on every device on the account.
-                              </InfoEntry>
-                              <InfoEntry name="Privacy">
-                                Whoever runs the project knows the email you sign in with;
-                                encrypting the calendar does not change that.
-                              </InfoEntry>
-                            </>
-                          }
-                        >
-                          <FieldRow label="Account" align="top" last>
-                            {mirrorEngaged ? (
-                              <>
-                                <span className="caption">
-                                  One live copy at a time. Disconnect the mirror file to sync
-                                  through the cloud instead
-                                </span>
-                                {/* The retreat, and only where there is
-                                  something to retreat from: a session
-                                  remembered from before the file was picked is
-                                  the one way both are held at once. */}
-                                {cloudEngaged && (
-                                  <DataButton
-                                    icon={<Unlink2 size={13} strokeWidth={1.75} />}
-                                    onClick={() => void signOut()}
-                                  >
-                                    Sign out
-                                  </DataButton>
-                                )}
-                              </>
-                            ) : (
-                              <>
-                                {cloudStatus.state === "off" && (
-                                  <>
-                                    {cloudFields()}
-                                    <span className="caption">
-                                      An encrypted copy on a server, for your other devices
-                                    </span>
-                                  </>
-                                )}
-                                {/* The transport's own sentence, printed rather
-                                  than paraphrased — a second wording is a second
-                                  vocabulary to drift. */}
-                                {(cloudStatus.state === "prompt" ||
-                                  cloudStatus.state === "error") &&
-                                  cloudStatus.message && (
-                                    <span className="caption">{cloudStatus.message}</span>
-                                  )}
-                                {cloudStatus.state === "prompt" && cloudFields()}
-                                {cloudStatus.state === "live" && (
-                                  <>
-                                    <span className="flex min-w-0 flex-col">
-                                      <span className="truncate text-[13px] text-ink">
-                                        {cloudStatus.name}
-                                      </span>
-                                      <span className="caption tabular-nums">
-                                        synced {mirrorAge(cloudStatus.at)}
-                                      </span>
-                                    </span>
-                                    <div className="flex flex-wrap items-center gap-2">
-                                      <DataButton
-                                        icon={<RefreshCw size={13} strokeWidth={1.75} />}
-                                        onClick={() => void cloud.syncNow()}
-                                      >
-                                        Sync now
-                                      </DataButton>
-                                      {/* A synced copy is not a backup, so the
-                                        way to take one sits beside the link
-                                        that could otherwise be mistaken for it. */}
-                                      <DataButton
-                                        icon={<Download size={13} strokeWidth={1.75} />}
-                                        onClick={actions.exportBackup}
-                                      >
-                                        Download backup
-                                      </DataButton>
-                                      <DataButton
-                                        icon={<Unlink2 size={13} strokeWidth={1.75} />}
-                                        onClick={() => void signOut()}
-                                      >
-                                        Sign out
-                                      </DataButton>
-                                      {/* The Mirror card's anchor, for the same
-                                        reason: setup is a page, not an
-                                        action. */}
-                                      <a
-                                        href="/assistant/?connection=cloud"
-                                        target="_blank"
-                                        rel="noopener"
-                                        className="flex h-8 w-fit items-center gap-1.5 rounded-[8px] border border-hairline bg-surface-2 px-2.5 text-[13px] text-ink transition-colors hover:bg-(--veil-10)"
-                                      >
-                                        <ArrowUpRight size={13} strokeWidth={1.75} />
-                                        Set up an assistant
-                                      </a>
-                                    </div>
-                                    {/* Only while this session's sign-in found an
-                                      empty slot. The auth layer cannot refuse a
-                                      mistyped address — any email silently mints
-                                      a fresh account — so a copy that started
-                                      from nothing is the one visible symptom of
-                                      "wrong address". Plain caption, never
-                                      danger: nothing is lost. */}
-                                    {cloudStartedEmpty() && (
-                                      <span className="caption">
-                                        This address had no cloud copy before this sign-in. Expected
-                                        events here? They may be under a different address; any
-                                        inbox holding a &ldquo;Your circal sign-in code&rdquo; email
-                                        names it
-                                      </span>
-                                    )}
-                                    {/* Only while the link is live: there is
-                                      nothing to remember before a key exists.
-                                      What is kept carries *write* authority over
-                                      every device on the account — the card's
-                                      info spells that out. */}
-                                    <Toggle
-                                      label="Stay unlocked"
-                                      name="Remember the key for the cloud copy on this device"
-                                      checked={remembering}
-                                      onChange={(on) => void setRemember(on)}
-                                    />
-                                    {/* The other intention, and deliberately not
-                                      behind Sign out: one press is "not on this
-                                      device", this one is "not at all".
-                                      `deleteStrip` is shared with the locked
-                                      branch, where it is the way out of a lost
-                                      passphrase. */}
-                                    {deleteStrip}
-                                  </>
-                                )}
-                                {/* Two failures, two remedies: a locked box
-                                  wants the passphrase again, and so does a link
-                                  that never completed a pass (`at` still 0).
-                                  Anything else has a key in memory and a row it
-                                  merely could not reach, where the retry is the
-                                  whole of the fix. */}
-                                {cloudStatus.state === "error" &&
-                                  (cloudLocked || !cloudStatus.at ? (
-                                    cloudFields()
-                                  ) : (
-                                    <div className="flex flex-wrap items-center gap-2">
-                                      <DataButton
-                                        icon={<RefreshCw size={13} strokeWidth={1.75} />}
-                                        onClick={() => void cloud.syncNow()}
-                                      >
-                                        Try again
-                                      </DataButton>
-                                      <DataButton
-                                        icon={<Unlink2 size={13} strokeWidth={1.75} />}
-                                        onClick={() => void signOut()}
-                                      >
-                                        Sign out
-                                      </DataButton>
-                                    </div>
-                                  ))}
-                              </>
-                            )}
-                          </FieldRow>
-                        </Section>
-                      )}
-                    </>
-                  )}
-
-                  {tab === "about" && (
-                    <Section title="About">
-                      <FieldRow label="Tour" align="top">
-                        <a
-                          href="/tour/"
-                          target="_blank"
-                          rel="noopener"
-                          className="flex h-8 w-fit items-center gap-1.5 rounded-[8px] border border-hairline bg-surface-2 px-2.5 text-[13px] text-ink transition-colors hover:bg-(--veil-10)"
-                        >
-                          <ArrowUpRight size={13} strokeWidth={1.75} />
-                          Learn the four views
-                        </a>
-                        <span className="caption">
-                          Events, tasks, keyboard shortcuts and your calendar’s copies
-                        </span>
-                      </FieldRow>
-                      <FieldRow label="Manifesto" align="top" last={!!reducedMotion}>
-                        {/* An anchor rather than a button: it is a real page, so
-                          middle-click and "open in new tab" have to work. It
-                          opens in one deliberately — installed standalone there
-                          is no back button, and navigating away would cost a
-                          reload of a running clock. */}
-                        <a
-                          href="/manifesto/"
-                          target="_blank"
-                          rel="noopener"
-                          className="flex h-8 w-fit items-center gap-1.5 rounded-[8px] border border-hairline bg-surface-2 px-2.5 text-[13px] text-ink transition-colors hover:bg-(--veil-10)"
-                        >
-                          <ArrowUpRight size={13} strokeWidth={1.75} />
-                          Why a day is a circle
-                        </a>
-                        <span className="caption">
-                          One page on what this is, and what it will not become
-                        </span>
-                      </FieldRow>
-                      {/* Nothing to offer a reader whose system has asked for no
-                        motion: the sweep is the whole of it, and a button that
-                        plays nothing is worse than an absent one. */}
-                      {!reducedMotion && (
-                        <FieldRow label="Intro" align="top" last>
-                          <DataButton
-                            icon={<RotateCcw size={13} strokeWidth={1.75} />}
-                            onClick={actions.replayIntro}
-                          >
-                            Play again
-                          </DataButton>
-                          <span className="caption">
-                            One revolution, the day arriving in day order. Shown once, on the first
-                            visit
-                          </span>
-                        </FieldRow>
-                      )}
-                    </Section>
+                        rows={card.rows}
+                      />
+                    ))
                   )}
                 </div>
               </motion.div>
             </div>
 
-            {/* The info card: a section's prose, on demand. Inside the dialog
+            {/* The info card: a card's prose, on demand. Inside the dialog
                 rather than a portal, so the panel's own focus trap still bounds
                 Tab; the capture listener above owns Escape while it is up. */}
             {info && (
@@ -2329,46 +2748,28 @@ export default function Settings({
   );
 }
 
-/** Feed meta line: a failing subscription is the one place chrome goes red. */
-function feedMetaClass(error?: string): string {
-  return cn("label truncate text-[10px]", error ? "text-danger" : "text-ink-3");
-}
-
 /**
- * The panel's own named verb. `disabled` because two of them are now offers
- * this surface cannot keep — a second live link, and a request already in
- * flight — and the styling is the one the Add button beside the feed field
- * has always used, so a dead verb reads the same wherever it is.
- *
- * `danger` is the editor's Delete in this panel's vocabulary rather than a
- * second one: `AGENTS.md` reserves `text-danger` for a press that destroys
- * something, and exactly one press here does.
+ * A `Switch` with its own word beside it, for the few places a row holds two
+ * or three of them — the second ring's four annotations, ambient's three. A
+ * row with one switch does not use this: the row's own label names it, and a
+ * second copy of that word beside the switch is the "ON" every switch used to
+ * carry.
  */
-function DataButton({
-  icon,
-  onClick,
-  disabled,
-  danger,
-  children,
+function SwitchWord({
+  label,
+  name,
+  checked,
+  onChange,
 }: {
-  icon: ReactNode;
-  onClick: () => void;
-  disabled?: boolean;
-  danger?: boolean;
-  children: ReactNode;
+  label: string;
+  name?: string;
+  checked: boolean;
+  onChange: (next: boolean) => void;
 }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className={cn(
-        "flex h-8 items-center gap-1.5 rounded-[8px] border border-hairline bg-surface-2 px-2.5 text-[13px] transition-colors hover:bg-(--veil-10) disabled:pointer-events-none disabled:opacity-35",
-        danger ? "text-danger" : "text-ink",
-      )}
-    >
-      {icon}
-      {children}
-    </button>
+    <span className="flex items-center gap-2">
+      <Switch checked={checked} onChange={onChange} label={name ?? label} />
+      <span className={cn("text-[13px]", checked ? "text-ink" : "text-ink-2")}>{label}</span>
+    </span>
   );
 }

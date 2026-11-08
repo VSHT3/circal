@@ -29,8 +29,48 @@ export const FEED_CHECK_MS = 5 * 60_000;
 
 const TIMEOUT_MS = 15_000;
 
+/** Past this, a refusal is not a sentence anybody wrote for a reader. */
+const REASON_MAX = 120;
+
+/** How much of the body to look at before deciding it is not a calendar. RFC
+ *  5545 puts `BEGIN:VCALENDAR` on the first line; the slack is for a BOM, a
+ *  blank line or a proxy's own preamble. */
+const SNIFF_BYTES = 1024;
+
+function looksLikeCalendar(body: string): boolean {
+  return body.slice(0, SNIFF_BYTES).toUpperCase().includes("BEGIN:VCALENDAR");
+}
+
+/**
+ * What a 200 that is not a calendar is: a sign-in page, a share link that
+ * renders HTML, or a host's own error document. The subscription row prints
+ * this, so it has to read as a sentence — it used to print the body, which is
+ * how `<!DOCTYPE HTML>` ended up in red under a calendar's name.
+ */
+export function notCalendarReason(body: string): string {
+  return body.trimStart().startsWith("<")
+    ? "That address returned a web page, not a calendar"
+    : "That address did not return a calendar";
+}
+
+/**
+ * The proxy's refusal, as something worth printing. `/api/feed` answers 4xx
+ * with one plain line and that line is the best explanation anybody has. An
+ * answer in markup is nobody's explanation: either a host's error page or, in
+ * `astro dev`, the 404 standing in for a route the dev server does not have.
+ * Empty means "no reason here", and the caller goes on to the direct attempt.
+ */
+export function feedReason(body: string, status: number): string {
+  const text = body.trim();
+  if (text.startsWith("<")) return "";
+  if (!text || text.length > REASON_MAX) return `Feed returned ${status}`;
+  return text;
+}
+
 async function fetchText(url: string): Promise<string> {
   const viaProxy = `/api/feed?url=${encodeURIComponent(url)}`;
+  /** The best thing either route said, kept for the throw at the end. */
+  let reason = "";
   for (const target of [viaProxy, url]) {
     let response: Response;
     try {
@@ -38,14 +78,23 @@ async function fetchText(url: string): Promise<string> {
     } catch {
       continue; // Network error or CORS refusal — try the other route.
     }
-    if (response.ok) return response.text();
+    if (response.ok) {
+      const body = await response.text();
+      if (looksLikeCalendar(body)) return body;
+      // The other route may still answer with the real thing: a dev server
+      // with no `/api/feed` serves its own HTML page at 200 as readily as a
+      // host serves a sign-in form.
+      reason = notCalendarReason(body);
+      continue;
+    }
     // The proxy answers 4xx with a reason worth surfacing; a bad upstream URL
     // is not going to fetch any better without it.
     if (target === viaProxy && response.status >= 400 && response.status < 500) {
-      throw new Error((await response.text()).trim() || `Feed returned ${response.status}`);
+      const said = feedReason(await response.text(), response.status);
+      if (said) throw new Error(said);
     }
   }
-  throw new Error("Could not reach the feed");
+  throw new Error(reason || "Could not reach the feed");
 }
 
 /**

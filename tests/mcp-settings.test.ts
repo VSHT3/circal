@@ -61,7 +61,7 @@ afterEach(() => {
 
 describe("getSettings", () => {
   it("lists every synced preference and explains the device-only exclusions", () => {
-    const input = contents({ moonAt: "sidebar", dailyNoteAt: "top-left" });
+    const input = contents({ moonAt: "top-right", dailyNoteAt: "top-left" });
     const text = getSettings(input);
     for (const key of Object.keys(input.settings)) {
       if (key === "deviceZone" || key === "stampedZones") {
@@ -70,7 +70,7 @@ describe("getSettings", () => {
         expect(text).toContain(`"${key}":`);
       }
     }
-    expect(text).toContain('"moonAt": "sidebar"');
+    expect(text).toContain('"moonAt": "top-right"');
     expect(text).toContain('"dailyNoteAt": "top-left"');
     expect(text).toContain("Synced preferences");
     expect(text).toContain("deviceZone and stampedZones");
@@ -114,7 +114,8 @@ describe("performUpdateSettings", () => {
       ambientZoneRing: true,
       ambientArcLabels: "off",
       moon: true,
-      moonAt: "sidebar",
+      moonAt: "center",
+      sidebarMoon: true,
       dailyNote: true,
       dailyNoteAt: "top-right",
       dailyNoteFont: "handwritten",
@@ -435,7 +436,7 @@ describe("performUpdateSettings", () => {
     const original = contents();
     const { mutated } = performUpdateSettings(original, {
       moon: true,
-      moonAt: "sidebar",
+      moonAt: "left",
       dailyNote: true,
       dailyNoteAt: "bottom-left",
       defaultCalendar: "home",

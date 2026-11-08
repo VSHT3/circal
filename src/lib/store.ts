@@ -161,7 +161,6 @@ export const TOTALS_POSITIONS = [
 ] as const;
 
 export type TotalsPosition = (typeof TOTALS_POSITIONS)[number];
-export type MoonPosition = "sidebar" | TotalsPosition;
 
 /** Icon alone, or the icon with the phase's name and its count to the next. */
 export const MOON_DETAILS = ["icon", "icon-text"] as const;
@@ -232,6 +231,14 @@ export function availableDialPosition(
   return (
     TOTALS_POSITIONS.find((position) => !dialPositionOwner(settings, position, item)) ?? "center"
   );
+}
+
+/** Switch off whatever already holds `position`, so the item arriving there
+ *  is the only one drawn on it. Mutates the draft settings `placeDialItem`
+ *  is assembling; nothing else may hold two items on one tile. */
+function evict(settings: Settings, position: TotalsPosition, except: DialItem) {
+  const owner = dialPositionOwner(settings, position, except);
+  if (owner) settings[owner] = false;
 }
 
 /**
@@ -417,8 +424,13 @@ export interface Settings {
   ambientArcLabels: ArcLabelMode;
   /** The selected day's moon in the app's greyscale. */
   moon: boolean;
-  /** Bottom-right by default, or the sidebar or another dial position. */
-  moonAt: MoonPosition;
+  /** One of the nine tiles. The sidebar is not a position: it is
+   *  `sidebarMoon`, a second place the same moon can also be drawn. */
+  moonAt: TotalsPosition;
+  /** Whether the sidebar carries the moon. Independent of `moon`: the two
+   *  are different surfaces, and wanting it beside the mini-month has never
+   *  been a reason to lose it off the dial. */
+  sidebarMoon: boolean;
   /** Whether the phase's words travel with the disc, or the disc reads alone. */
   moonDetail: MoonDetail;
   dailyNote: boolean;
@@ -676,6 +688,9 @@ export const DEFAULT_SETTINGS: Settings = {
   ambientArcLabels: "off",
   moon: true,
   moonAt: "bottom-right",
+  // Off: the sidebar's moon is a second drawing of the same fact, and the
+  // dial already carries one.
+  sidebarMoon: false,
   // The words stay, so an install that already reads them keeps reading them.
   moonDetail: "icon-text",
   dailyNote: true,
@@ -979,6 +994,9 @@ export function sane(settings: Settings): Settings {
     wakingFrom < wakingTo
       ? { wakingFrom, wakingTo }
       : { wakingFrom: DEFAULT_SETTINGS.wakingFrom, wakingTo: DEFAULT_SETTINGS.wakingTo };
+  /** The old exclusive moon, where the sidebar was one of its nine-and-one
+   *  positions. Read off the raw value, since the type no longer admits it. */
+  const sidebarStored = (settings.moonAt as string) === "sidebar";
   const clean: Settings = {
     ...settings,
     place: settings.place?.zone ? settings.place : null,
@@ -1010,16 +1028,27 @@ export function sane(settings: Settings): Settings {
         ? settings.yearQuote.trim().slice(0, YEAR_QUOTE_MAX)
         : DEFAULT_SETTINGS.yearQuote,
     totalsAt: readDialPosition(settings.totalsAt, DEFAULT_SETTINGS.totalsAt),
-    moonAt:
-      settings.moonAt === "sidebar" || TOTALS_POSITIONS.includes(settings.moonAt)
-        ? settings.moonAt
-        : DEFAULT_SETTINGS.moonAt,
+    moonAt: readDialPosition(settings.moonAt, DEFAULT_SETTINGS.moonAt),
+    // A stored `moonAt: "sidebar"` is the old exclusive model, where the
+    // sidebar was one of the moon's positions. It reads as the sidebar being
+    // on, and the dial moon off: the tile it would otherwise take is one
+    // nobody chose, and an install reading the moon in the sidebar keeps
+    // reading it exactly there.
+    sidebarMoon: sidebarStored
+      ? settings.moon !== false
+      : typeof settings.sidebarMoon === "boolean"
+        ? settings.sidebarMoon
+        : DEFAULT_SETTINGS.sidebarMoon,
     moonDetail: readMoonDetail(settings.moonDetail),
     dailyNoteAt: readDialPosition(settings.dailyNoteAt, DEFAULT_SETTINGS.dailyNoteAt),
     dailyNote:
       typeof settings.dailyNote === "boolean" ? settings.dailyNote : DEFAULT_SETTINGS.dailyNote,
     dailyNoteFont: readDailyNoteFont(settings.dailyNoteFont),
-    moon: typeof settings.moon === "boolean" ? settings.moon : DEFAULT_SETTINGS.moon,
+    moon: sidebarStored
+      ? false
+      : typeof settings.moon === "boolean"
+        ? settings.moon
+        : DEFAULT_SETTINGS.moon,
     // The five corners. Each switch defaults off, so an unreadable value is
     // read as off rather than as the default-on reading the older switches
     // take: nothing here existed to be turned off by a build that predates it.
@@ -1085,24 +1114,20 @@ export function sane(settings: Settings): Settings {
   // Earlier releases allowed shared tiles; keep the moon stable and move only collisions.
   const occupied = new Set<TotalsPosition>();
   for (const item of DIAL_ITEMS) {
-    const position = clean[`${item}At`];
-    if (clean[item] && position !== "sidebar") occupied.add(position);
+    if (clean[item]) occupied.add(clean[`${item}At`]);
   }
   const assigned = new Set<TotalsPosition>();
   for (const item of DIAL_ITEMS) {
     if (!clean[item]) continue;
     const field = `${item}At` as const;
-    const position = clean[field];
-    if (position === "sidebar") continue;
-    if (assigned.has(position)) {
+    if (assigned.has(clean[field])) {
       const preferred = DEFAULT_SETTINGS[field];
-      clean[field] =
-        preferred !== "sidebar" && !occupied.has(preferred)
-          ? preferred
-          : (TOTALS_POSITIONS.find((candidate) => !occupied.has(candidate)) ?? "center");
+      clean[field] = !occupied.has(preferred)
+        ? preferred
+        : (TOTALS_POSITIONS.find((candidate) => !occupied.has(candidate)) ?? "center");
     }
-    occupied.add(clean[field] as TotalsPosition);
-    assigned.add(clean[field] as TotalsPosition);
+    occupied.add(clean[field]);
+    assigned.add(clean[field]);
   }
   return clean;
 }
@@ -2350,14 +2375,9 @@ export const store = {
     commit(withSettings(base, { ...base.settings, totalsAt }), false);
   },
 
-  setMoonAt(moonAt: MoonPosition) {
+  setMoonAt(moonAt: TotalsPosition) {
     const base = fresh();
-    if (
-      base.settings.moon &&
-      moonAt !== "sidebar" &&
-      dialPositionOwner(base.settings, moonAt, "moon")
-    )
-      return;
+    if (base.settings.moon && dialPositionOwner(base.settings, moonAt, "moon")) return;
     commit(withSettings(base, { ...base.settings, moonAt }), false);
   },
 
@@ -2391,6 +2411,30 @@ export const store = {
     const base = fresh();
     if (base.settings[item] && dialPositionOwner(base.settings, at, item)) return;
     commit(withSettings(base, sane({ ...base.settings, [`${item}At`]: at })), false);
+  },
+
+  /**
+   * The settings panel's one verb for the dial: put `item` on tile `at`,
+   * where `null` takes it off the dial. Switching the evicted item off and
+   * placing this one is one commit, so no reader ever sees two on one tile.
+   *
+   * A tile another item holds is *taken*, not refused: the picker shows what
+   * is where, so the reader choosing a held tile has already seen what is on
+   * it, and a press that does nothing is worse than one that says what it did.
+   * The evicted item is switched off rather than moved — the free tile it
+   * would be moved to is not a place anybody chose.
+   */
+  placeDialItem(item: DialItem, at: TotalsPosition | null) {
+    const base = fresh();
+    const settings = { ...base.settings };
+    if (at === null) {
+      settings[item] = false;
+    } else {
+      evict(settings, at, item);
+      settings[item] = true;
+      settings[`${item}At`] = at;
+    }
+    commit(withSettings(base, sane(settings)), false);
   },
 
   setCountdownTo(to: CountdownTo) {
@@ -2646,10 +2690,7 @@ export const store = {
     const settings = { ...base.settings, [key]: on };
     const item = DIAL_ITEMS.find((candidate) => candidate === key);
     if (on && item) {
-      const position = settings[`${item}At`];
-      if (position !== "sidebar") {
-        settings[`${item}At`] = availableDialPosition(settings, item, position);
-      }
+      settings[`${item}At`] = availableDialPosition(settings, item, settings[`${item}At`]);
     }
     commit(withSettings(base, settings), false);
   },

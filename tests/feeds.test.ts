@@ -208,6 +208,57 @@ describe("a failing feed is recorded, not thrown", () => {
     expect(stored?.feed?.error).toBeTruthy();
   });
 
+  /* The bug this group pins: the proxy's 4xx body was printed verbatim, so a
+     dev server (or a host) answering with its own HTML page put
+     `<!DOCTYPE HTML>…` in red under the calendar's name. */
+  it("says a web page is not a calendar rather than printing its markup", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response("<!DOCTYPE HTML><html><head><title>Sign in</title></head></html>", {
+            status: 200,
+          }),
+      ),
+    );
+    const { refreshFeed } = await import("@/lib/feeds");
+    const { store } = await import("@/lib/store");
+
+    const calendar = store.addFeed("https://example.com/page", "example.com");
+    await refreshFeed(calendar);
+
+    const stored = store.snapshot().calendars.find((c) => c.id === calendar.id);
+    expect(stored?.feed?.error).toBe("That address returned a web page, not a calendar");
+  });
+
+  it("keeps no events from an answer that is not a calendar", async () => {
+    serve(WITH_UIDS);
+    const { refreshFeed } = await import("@/lib/feeds");
+    const { store } = await import("@/lib/store");
+    const calendar = store.addFeed("https://example.com/feed.ics", "example.com");
+    await refreshFeed(calendar);
+    expect(store.snapshot().feeds[calendar.id]).toHaveLength(1);
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("<html><body>Gone</body></html>", { status: 200 })),
+    );
+    await refreshFeed(calendar);
+    expect(store.snapshot().calendars.find((c) => c.id === calendar.id)?.feed?.error).toBeTruthy();
+    expect(store.snapshot().feeds[calendar.id]).toHaveLength(1);
+  });
+
+  it("prints the proxy's own sentence, and never its error page", async () => {
+    const { feedReason, notCalendarReason } = await import("@/lib/feeds");
+    expect(feedReason("Upstream feed returned 404", 404)).toBe("Upstream feed returned 404");
+    // Markup is nobody's explanation: empty means "go on to the direct try".
+    expect(feedReason("<!DOCTYPE html><html>404</html>", 404)).toBe("");
+    expect(feedReason("", 403)).toBe("Feed returned 403");
+    expect(feedReason("x".repeat(400), 400)).toBe("Feed returned 400");
+    expect(notCalendarReason("  <html>")).toBe("That address returned a web page, not a calendar");
+    expect(notCalendarReason("just text")).toBe("That address did not return a calendar");
+  });
+
   it("does nothing for a calendar that is not a subscription", async () => {
     const { refreshFeed } = await import("@/lib/feeds");
     const fetchSpy = vi.fn();

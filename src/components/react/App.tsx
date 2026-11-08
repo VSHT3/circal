@@ -2589,7 +2589,7 @@ function Shell() {
             taskLists={taskLists}
             defaultCalendar={defaultCalendar}
             clock={settings.clock}
-            moon={settings.moon && settings.moonAt === "sidebar"}
+            moon={settings.sidebarMoon}
             moonDetail={settings.moonDetail}
             theme={settings.theme}
             weekStart={settings.weekStart}

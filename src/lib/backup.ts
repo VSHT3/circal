@@ -322,9 +322,19 @@ export function readSettings(value: unknown): Settings {
         : typeof value.moonPhase === "string"
           ? value.moonPhase !== "off"
           : DEFAULT_SETTINGS.moon,
+    // A backup written before the split carries `moonAt: "sidebar"`, which
+    // was the moon being in the sidebar instead of on the dial. `sane`
+    // performs that migration; this reader only has to keep the value
+    // readable until it gets there.
     moonAt: (typeof value.moonAt === "string"
       ? value.moonAt
       : DEFAULT_SETTINGS.moonAt) as Settings["moonAt"],
+    sidebarMoon:
+      typeof value.sidebarMoon === "boolean"
+        ? value.sidebarMoon
+        : value.moonAt === "sidebar"
+          ? value.moon !== false
+          : DEFAULT_SETTINGS.sidebarMoon,
     moonDetail: readMoonDetail(value.moonDetail),
     dailyNote: typeof value.dailyNote === "boolean" ? value.dailyNote : DEFAULT_SETTINGS.dailyNote,
     dailyNoteAt: (typeof value.dailyNoteAt === "string"

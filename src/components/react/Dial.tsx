@@ -489,25 +489,24 @@ export default function Dial({
    * other placed item arrives already drawn; the moon joins the front of the
    * list so a shared corner reads moon first, as it always has.
    */
-  const items: DialPlacement[] =
-    moon && moonAt !== "sidebar"
-      ? [
-          {
-            item: "moon",
-            at: moonAt,
-            node: (
-              <MoonPanel
-                day={day}
-                theme={theme}
-                detail={moonDetail}
-                compact
-                u={moonAt === "center" ? u : 1.3}
-              />
-            ),
-          },
-          ...widgets,
-        ]
-      : widgets;
+  const items: DialPlacement[] = moon
+    ? [
+        {
+          item: "moon",
+          at: moonAt,
+          node: (
+            <MoonPanel
+              day={day}
+              theme={theme}
+              detail={moonDetail}
+              compact
+              u={moonAt === "center" ? u : 1.3}
+            />
+          ),
+        },
+        ...widgets,
+      ]
+    : widgets;
 
   /**
    * The face's own brightness. Full while the sun is up where you are, down

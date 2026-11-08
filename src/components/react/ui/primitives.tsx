@@ -14,7 +14,12 @@
  * ------------------------------------------------------------------ */
 
 import { ChevronsUpDown } from "lucide-react";
-import { useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import {
+  useState,
+  type ButtonHTMLAttributes,
+  type ComponentPropsWithRef,
+  type ReactNode,
+} from "react";
 import { PALETTE } from "@/lib/events";
 import { formatTime, minutesOfDay, parseClock, type Clock } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -124,6 +129,73 @@ export function FieldRow({
   );
 }
 
+/**
+ * One setting, as a line: what it is called, optionally what it does, and the
+ * control that changes it. The settings panel's row, and only its row.
+ *
+ * Deliberately not `FieldRow`. An editor row is a form field — a grid with a
+ * label column, so thirteen fields line up as one form — where a setting is a
+ * statement with a control at the end of it, and it needs room for the
+ * sentence that says what switching it on costs. One grid for both made the
+ * labels shout (`.label` is a label voice, and "Daylight left" wrapped in a
+ * 76px column) and left a description nowhere to go.
+ *
+ * The control is `ml-auto`, so it sits at the right end of the line, and the
+ * row wraps rather than squeezes: under about 420px the control drops to its
+ * own line under the label instead of crushing the words.
+ */
+export function SettingRow({
+  label,
+  description,
+  control,
+  children,
+  last,
+  danger,
+}: {
+  label: string;
+  /** One line, in `.caption`'s voice. Anything longer belongs in the
+   *  section's info card, which is where the full explanation lives. */
+  description?: ReactNode;
+  control?: ReactNode;
+  /** Full-width content under the label: a list, a flow, a picker. */
+  children?: ReactNode;
+  last?: boolean;
+  /** The row destroys something. Tinted so the press that cannot be taken
+   *  back is not the next line down from the one that can. */
+  danger?: boolean;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex min-h-[44px] flex-wrap items-center gap-x-4 gap-y-2 px-3.5 py-2.5",
+        !last && "border-b border-hairline",
+        danger && "bg-(--veil-05)",
+      )}
+    >
+      {/* An empty label is a row whose content names itself — the dial's
+          picker under its own card heading — and it takes the whole width,
+          centred, rather than leaving a gap where the words would be. */}
+      {label && (
+        <span className="flex min-w-0 flex-1 basis-[180px] flex-col gap-0.5">
+          <span className="text-[13px] leading-snug text-ink">{label}</span>
+          {description && <span className="caption">{description}</span>}
+        </span>
+      )}
+      {control && <span className="ml-auto flex shrink-0 items-center gap-2">{control}</span>}
+      {children && (
+        <div
+          className={cn(
+            "flex w-full min-w-0 gap-2 text-[13px] text-ink",
+            label ? "flex-col items-stretch" : "justify-center",
+          )}
+        >
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
 interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   label: string;
   active?: boolean;
@@ -186,6 +258,55 @@ export function ActionPill({
       {...props}
     >
       {icon}
+    </button>
+  );
+}
+
+/**
+ * The app's named verb, in four voices and no more. One filled button says
+ * what a card is for, bordered ones are everything else it offers, a link is
+ * a verb that reads as a sentence, and `danger` is reserved for a press that
+ * destroys something — `AGENTS.md`'s rule about `text-danger`, spelled once.
+ *
+ * `href` renders an anchor, for a verb that is really a page: middle-click
+ * and "open in new tab" have to work, and a `button` that navigates breaks
+ * both.
+ */
+export function Button({
+  variant = "secondary",
+  icon,
+  href,
+  className,
+  children,
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: "primary" | "secondary" | "link" | "danger";
+  icon?: ReactNode;
+  href?: string;
+}) {
+  const classes = cn(
+    "flex h-8 w-fit items-center justify-center gap-1.5 rounded-[8px] text-[13px] transition-colors",
+    "pointer-coarse:h-10",
+    "disabled:pointer-events-none disabled:opacity-35",
+    variant === "primary" && "bg-ink px-3 font-medium text-void hover:opacity-90",
+    variant === "secondary" &&
+      "border border-hairline bg-surface-2 px-2.5 text-ink hover:bg-(--veil-10)",
+    variant === "link" && "px-0 text-ink-2 underline underline-offset-[3px] hover:text-ink",
+    variant === "danger" && "px-2.5 text-danger hover:bg-(--veil-08)",
+    className,
+  );
+  if (href) {
+    return (
+      <a href={href} target="_blank" rel="noopener" className={classes}>
+        {icon}
+        {children}
+      </a>
+    );
+  }
+  return (
+    <button type="button" className={classes} {...props}>
+      {icon}
+      {children}
     </button>
   );
 }
@@ -297,53 +418,40 @@ export function Toggle({
 }
 
 /**
- * Nine places, as nine places. A dropdown reading "Top left … Bottom right"
- * makes you translate a word back into a corner; this is the corner. Buttons
- * rather than radios, because nine unlabelled cells that answer to the arrow
- * keys would also swallow the arrow keys the shell steps days with.
+ * One tile of the dial's picker: a place on the stage, drawn as that place.
+ * A dropdown reading "Top left … Bottom right" makes you translate a word
+ * back into a corner; this is the corner, and it prints what is standing on
+ * it. Buttons rather than radios, because nine cells answering to the arrow
+ * keys would also swallow the arrows the shell steps days with.
  */
-export function PositionField<T extends string>({
-  value,
-  onChange,
-  options,
-  label,
-}: {
-  value: T;
-  onChange: (next: T) => void;
-  /** Exactly nine, row-major, each named for a screen reader. */
-  options: readonly { value: T; label: string; occupiedBy?: string }[];
-  label: string;
+export function DialTile({
+  filled,
+  open,
+  className,
+  children,
+  ...props
+}: ComponentPropsWithRef<"button"> & {
+  /** Something is placed here, so the tile reads as taken rather than free. */
+  filled?: boolean;
+  /** Its menu is up. */
+  open?: boolean;
 }) {
   return (
-    <div
-      role="group"
-      aria-label={label}
-      className="grid w-fit grid-cols-3 gap-[3px] rounded-[8px] bg-(--veil-05) p-[3px]"
+    <button
+      type="button"
+      className={cn(
+        // 60 square on a mouse, 68 on a finger: the tile holds an icon over a
+        // short word, and nine of them at an 8px gap stay inside one settings
+        // row rather than becoming a diagram of their own.
+        "group flex size-[64px] flex-col items-center justify-center gap-0.5 rounded-[8px] px-1 transition-colors pointer-coarse:size-[68px]",
+        filled ? "bg-(--veil-10) text-ink" : "bg-(--veil-05) text-ink-3 hover:bg-(--veil-08)",
+        open && "ring-1 ring-(--ring-40)",
+        className,
+      )}
+      {...props}
     >
-      {options.map((option) => (
-        <button
-          key={option.value}
-          type="button"
-          aria-label={option.label}
-          title={option.occupiedBy ? `Occupied by ${option.occupiedBy}` : option.label}
-          disabled={Boolean(option.occupiedBy)}
-          aria-pressed={value === option.value}
-          onClick={() => onChange(option.value)}
-          className={cn(
-            // 34 on touch rather than 44: nine cells at a 3px gap, so the grid
-            // is 114px across a 320px column at that size and 144 at a full
-            // finger — and a cell whose hit area overlapped its neighbour's
-            // would make the corner you get depend on DOM order.
-            "size-[17px] rounded-[4px] transition-colors pointer-coarse:size-[34px]",
-            option.occupiedBy
-              ? "cursor-not-allowed bg-void opacity-50"
-              : value === option.value
-                ? "bg-ink"
-                : "bg-(--veil-08) hover:bg-(--veil-20)",
-          )}
-        />
-      ))}
-    </div>
+      {children}
+    </button>
   );
 }
 

@@ -214,13 +214,13 @@ describe("daily notes", () => {
     s.store.setToggle("dailyNote", false);
     s.store.setDailyNoteAt("top-left");
     s.store.setToggle("moon", false);
-    s.store.setMoonAt("sidebar");
+    s.store.setMoonAt("top-left");
     const reloaded = await freshStore(s.storage);
     expect(reloaded.store.snapshot().settings).toMatchObject({
       dailyNote: false,
       dailyNoteAt: "top-left",
       moon: false,
-      moonAt: "sidebar",
+      moonAt: "top-left",
     });
   });
 
@@ -1533,20 +1533,17 @@ describe("moon placement", () => {
     expect(s.store.snapshot().settings).toMatchObject({ moon: true, moonAt: "bottom-right" });
   });
 
-  it.each(["sidebar", ...TOTALS_POSITIONS] as const)(
-    "persists %s independently of the moon switch",
-    async (moonAt) => {
-      const s = await freshStore();
-      s.store.setToggle("dailyNote", false);
-      s.store.setMoonAt(moonAt);
-      expect(JSON.parse(s.storage.getItem(KEY)!).settings.moonAt).toBe(moonAt);
-      const reloaded = await freshStore(s.storage);
-      expect(reloaded.store.snapshot().settings).toMatchObject({ moon: true, moonAt });
-      reloaded.store.setToggle("moon", true);
-      reloaded.store.setToggle("moon", false);
-      expect(reloaded.store.snapshot().settings.moonAt).toBe(moonAt);
-    },
-  );
+  it.each(TOTALS_POSITIONS)("persists %s independently of the moon switch", async (moonAt) => {
+    const s = await freshStore();
+    s.store.setToggle("dailyNote", false);
+    s.store.setMoonAt(moonAt);
+    expect(JSON.parse(s.storage.getItem(KEY)!).settings.moonAt).toBe(moonAt);
+    const reloaded = await freshStore(s.storage);
+    expect(reloaded.store.snapshot().settings).toMatchObject({ moon: true, moonAt });
+    reloaded.store.setToggle("moon", true);
+    reloaded.store.setToggle("moon", false);
+    expect(reloaded.store.snapshot().settings.moonAt).toBe(moonAt);
+  });
 
   const compatibility = [
     { name: "an older enabled moon", settings: { moon: true } },
@@ -1680,14 +1677,105 @@ describe("exclusive dial positions", () => {
     expect(reloaded.store.snapshot().settings).toEqual(s.store.snapshot().settings);
   });
 
-  it("does not reserve a dial tile for the sidebar moon", async () => {
+  it("reads an older sidebar moon as the sidebar's own switch", async () => {
     const s = await freshStore();
-    s.store.setMoonAt("sidebar");
-    s.store.setDailyNoteAt("bottom-right");
-    expect(s.store.snapshot().settings).toMatchObject({
+    const snapshot = s.store.snapshot();
+    s.storage.setItem(
+      KEY,
+      // `schema` and the record lists as the store itself writes them: a blob
+      // on an older schema is read as the defaults, which would prove nothing.
+      JSON.stringify({
+        schema: 2,
+        events: snapshot.events,
+        calendars: snapshot.calendars,
+        settings: { ...snapshot.settings, moon: true, moonAt: "sidebar" },
+      }),
+    );
+    const reloaded = await freshStore(s.storage);
+    // The dial moon goes off rather than onto a tile nobody picked; the
+    // sidebar keeps the moon exactly where that install was reading it.
+    expect(reloaded.store.snapshot().settings).toMatchObject({
+      moon: false,
+      sidebarMoon: true,
+      moonAt: "bottom-right",
+    });
+  });
+
+  it("lets the dial moon and the sidebar moon be on at once", async () => {
+    const s = await freshStore();
+    s.store.setToggle("sidebarMoon", true);
+    expect(s.store.snapshot().settings).toMatchObject({ moon: true, sidebarMoon: true });
+    const reloaded = await freshStore(s.storage);
+    expect(reloaded.store.snapshot().settings).toMatchObject({
       moon: true,
-      moonAt: "sidebar",
-      dailyNoteAt: "bottom-right",
+      sidebarMoon: true,
+      moonAt: "bottom-right",
+    });
+  });
+
+  it("defaults the sidebar moon off", async () => {
+    const s = await freshStore();
+    expect(s.store.snapshot().settings.sidebarMoon).toBe(false);
+  });
+});
+
+/* The settings panel's own verb: one gesture puts an item somewhere, moves
+   it, or takes it off, and a tile somebody else holds is taken rather than
+   refused. */
+describe("placeDialItem", () => {
+  it("switches an item on and puts it where it was asked for", async () => {
+    const s = await freshStore();
+    s.store.placeDialItem("weather", "top-left");
+    expect(s.store.snapshot().settings).toMatchObject({ weather: true, weatherAt: "top-left" });
+  });
+
+  it("moves a placed item without disturbing anything else", async () => {
+    const s = await freshStore();
+    s.store.placeDialItem("weather", "top-left");
+    s.store.placeDialItem("streak", "top-right");
+    s.store.placeDialItem("weather", "left");
+    expect(s.store.snapshot().settings).toMatchObject({
+      weather: true,
+      weatherAt: "left",
+      streak: true,
+      streakAt: "top-right",
+    });
+  });
+
+  it("switches off whatever already held the tile", async () => {
+    const s = await freshStore();
+    s.store.placeDialItem("streak", "top");
+    s.store.placeDialItem("weather", "top");
+    const settings = s.store.snapshot().settings;
+    expect(settings).toMatchObject({ weather: true, weatherAt: "top", streak: false });
+    // The evicted item keeps nothing on the tile: one reading per place.
+    expect(settings.streakAt === "top" && settings.streak).toBe(false);
+  });
+
+  it("takes an item off the dial on null", async () => {
+    const s = await freshStore();
+    s.store.placeDialItem("dueTasks", "bottom");
+    s.store.placeDialItem("dueTasks", null);
+    expect(s.store.snapshot().settings.dueTasks).toBe(false);
+  });
+
+  it("places the moon on a tile like any other item", async () => {
+    const s = await freshStore();
+    s.store.placeDialItem("moon", "top");
+    expect(s.store.snapshot().settings).toMatchObject({ moon: true, moonAt: "top" });
+    s.store.placeDialItem("moon", null);
+    expect(s.store.snapshot().settings).toMatchObject({ moon: false, sidebarMoon: false });
+  });
+
+  it("persists an eviction across a reload", async () => {
+    const s = await freshStore();
+    s.store.placeDialItem("streak", "right");
+    s.store.placeDialItem("weather", "right");
+    const reloaded = await freshStore(s.storage);
+    expect(reloaded.store.snapshot().settings).toMatchObject({
+      weather: true,
+      weatherAt: "right",
+      streak: false,
     });
   });
 });
