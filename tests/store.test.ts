@@ -17,8 +17,10 @@ import {
   dayCopies,
   duplicateOf,
 } from "@/lib/store";
-import { readBackup } from "@/lib/backup";
-import { mirrorDigest, readMirrorFile, serialiseMirror } from "@/lib/mirror";
+import { readBackup, readEvent, readTask } from "@/lib/backup";
+import { mirrorDigest, readMirrorFile, serialiseMirror, type MirrorContents } from "@/lib/mirror";
+import { cloudTake } from "@/lib/cloudLink";
+import type { Mergeable } from "@/lib/merge";
 import { MINUTES_PER_DAY, addDays, addMonths, dayKey, daysBetween, startOfDay } from "@/lib/time";
 import type * as StoreModule from "@/lib/store";
 import type * as NotifyModule from "@/lib/notify";
@@ -534,6 +536,114 @@ describe("task lists", () => {
     const s = await freshStore(storage);
     expect(s.store.snapshot().tasks[0].listId).toBe("");
     expect(s.store.snapshot().taskLists).toEqual([]);
+  });
+});
+
+/* ------------------- events written before tasks existed ------------------- */
+
+describe("events written before tasks were their own record", () => {
+  const STAMP = ms("2026-08-20 12:00");
+  /** What the August build stored: every event carried `task` and `doneKeys`,
+   *  and a task was an event, usually one with no width. */
+  const legacyBlob = () => ({
+    schema: 2,
+    settingsAt: STAMP,
+    calendars: [calendar({ updatedAt: STAMP })],
+    events: [
+      {
+        ...event({ id: "meeting", start: "2026-08-20 09:00", end: "2026-08-20 10:00" }),
+        updatedAt: STAMP,
+        task: false,
+        doneKeys: [],
+      },
+      {
+        ...event({ id: "invoice", title: "Invoice", start: "2026-08-21 17:00" }),
+        end: ms("2026-08-21 17:00"),
+        updatedAt: STAMP,
+        task: true,
+        doneKeys: [],
+      },
+      {
+        ...event({ id: "filed", title: "File taxes", start: "2026-08-19", allDay: true }),
+        end: ms("2026-08-19"),
+        updatedAt: STAMP,
+        task: true,
+        doneKeys: ["2026-08-19"],
+      },
+      {
+        ...event({ id: "draft", title: "Draft", start: "2026-08-22 14:00" }),
+        end: ms("2026-08-22 15:30"),
+        updatedAt: STAMP,
+        task: true,
+        doneKeys: [],
+      },
+    ],
+  });
+
+  const legacyStorage = () => {
+    const storage = new MemoryStorage();
+    storage.setItem(KEY, JSON.stringify(legacyBlob()));
+    return storage;
+  };
+
+  it("turns each task event into a task, keeping what the old record said", async () => {
+    const s = await freshStore(legacyStorage());
+    const { events, tasks } = s.store.snapshot();
+    expect(events.map((e) => e.id)).toEqual(["meeting"]);
+    const byTitle = new Map(tasks.map((t) => [t.title, t]));
+    expect(byTitle.get("Invoice")).toMatchObject({
+      due: ms("2026-08-21 17:00"),
+      dueAllDay: false,
+      estimate: null,
+      done: false,
+    });
+    expect(byTitle.get("File taxes")).toMatchObject({
+      due: ms("2026-08-19"),
+      dueAllDay: true,
+      done: true,
+    });
+    expect(byTitle.get("Draft")).toMatchObject({ due: ms("2026-08-22 14:00"), estimate: 90 });
+  });
+
+  it("hydrates to records the backup validators read back unchanged", async () => {
+    const { store } = await freshStore(legacyStorage());
+    const { events, tasks } = store.snapshot();
+    for (const e of events) expect(readEvent(e)).toEqual(e);
+    for (const t of tasks) expect(readTask(t)).toEqual(t);
+  });
+
+  it("writes the migration back, so a reload does not repeat it", async () => {
+    const s = await freshStore(legacyStorage());
+    const first = s.store.snapshot();
+    expect(s.storage.getItem(KEY)).not.toContain("doneKeys");
+    const reloaded = await freshStore(s.storage);
+    expect(mirrorDigest(reloaded.store.snapshot())).toBe(mirrorDigest(first));
+  });
+
+  it("settles two migrated devices and the old build's cloud row without endless writes", async () => {
+    // Both devices held the same legacy blob, and the row is what the old
+    // build wrote from it, legacy fields and the zero-width record included.
+    const devices: Mergeable<StoreModule.Settings>[] = [
+      (await freshStore(legacyStorage())).store.snapshot(),
+      (await freshStore(legacyStorage())).store.snapshot(),
+    ];
+    let rev = 1;
+    let row = serialiseMirror(legacyBlob() as unknown as MirrorContents, rev);
+    const pass = (device: number) => {
+      const taken = cloudTake(row, devices[device], Date.now());
+      if (taken.take !== "merge") throw new Error(`expected a merge, got ${taken.take}`);
+      if (taken.learned) devices[device] = taken.document;
+      if (taken.changed) row = serialiseMirror(taken.document, ++rev);
+      return taken.changed || taken.learned;
+    };
+    for (let round = 0; round < 3; round++) {
+      pass(0);
+      pass(1);
+    }
+    expect([pass(0), pass(1), pass(0), pass(1)]).toEqual([false, false, false, false]);
+    const settled = readMirrorFile(row)!;
+    expect(settled.events.map((e) => e.id)).toEqual(["meeting"]);
+    expect(settled.tasks.map((t) => t.title).sort()).toEqual(["Draft", "File taxes", "Invoice"]);
   });
 });
 

@@ -137,9 +137,8 @@ const FEED_BUDGET = 2_000_000;
  * blob written before it was already doing, so nothing stored says anything
  * new — and a bump here would throw away the setting the override overrides.
  * And still 2 through `tasks` arriving as a sibling of `events`: a field
- * arriving is the case `hydrateEvents` already covers, and nothing stored
- * changed meaning — the old zero-width task events simply stopped being
- * written; one still in a blob draws as the instantaneous dot it is.
+ * arriving is the case `hydrateEvents` already covers. The old task events
+ * are moved across by `migrateLegacyTasks`, a shape changing, not a meaning.
  */
 const SCHEMA = 2;
 
@@ -1358,6 +1357,72 @@ function hydrateTasks(value: unknown): Task[] {
   });
 }
 
+/** An event as the build before c0cef00 stored it: a task was an event. */
+type LegacyEvent = CalEvent & { task?: unknown; doneKeys?: unknown };
+
+const isLegacyEvent = (value: unknown) =>
+  typeof value === "object" && value !== null && ("task" in value || "doneKeys" in value);
+
+/**
+ * A blob from before tasks were their own record stores `task` and `doneKeys`
+ * on every event, and each task as an event, usually one with no width. Left
+ * in place they are a document `readEvent` reads differently (it drops both
+ * keys and every zero-width record), so a local copy and a cloud copy of it
+ * never agree, and every sync pass between two devices wrote. A replay of one
+ * real calendar wrote eight times; that loop was the Oct–Nov 2026 egress bill.
+ *
+ * A task event becomes a `Task`, the Convert verb's own mapping. It takes a
+ * derived id and its event id is buried, because a cloud row written by the
+ * old build still holds that event (stripped, but alive wherever it had
+ * width) and the merge would bring it back beside the task. The task keeps
+ * the event's stamp, so two devices migrating one blob mint the same record;
+ * the grave takes `now`, past the TTL a pre-August stamp would already be
+ * outside, and two graves for one id collapse to the later.
+ *
+ * Returns `stored` itself when there is nothing to move, so `hydrate` knows
+ * whether the blob needs writing back.
+ */
+function migrateLegacyTasks(stored: Partial<Snapshot>, now: number): Partial<Snapshot> {
+  if (!Array.isArray(stored.events) || !stored.events.some(isLegacyEvent)) return stored;
+  const events: CalEvent[] = [];
+  const tasks: Task[] = [];
+  const graves: Grave[] = [];
+  for (const record of stored.events as LegacyEvent[]) {
+    const { task, doneKeys, ...event } = record;
+    if (task !== true) {
+      events.push(event);
+      continue;
+    }
+    // An instant that is not a number is no deadline; `readEvent` drops it too.
+    if (!Number.isFinite(event.start) || typeof event.id !== "string") continue;
+    const width = Number.isFinite(event.end) ? event.end - event.start : 0;
+    tasks.push({
+      id: `${event.id}:task`,
+      title: typeof event.title === "string" ? event.title : "Untitled",
+      notes: typeof event.notes === "string" ? event.notes : "",
+      calendarId: typeof event.calendarId === "string" ? event.calendarId : "",
+      listId: "",
+      icon: typeof event.icon === "string" ? event.icon : "",
+      color: typeof event.color === "string" ? event.color : "",
+      due: event.allDay ? startOfDay(new Date(event.start)).getTime() : event.start,
+      dueAllDay: event.allDay === true,
+      estimate: event.allDay || width <= 0 ? null : readEstimate(width / 60_000),
+      priority: 0,
+      plans: [],
+      // One tick per occurrence; a task is finished once, so any tick is done.
+      done: Array.isArray(doneKeys) && doneKeys.length > 0,
+      updatedAt: readStamp(event.updatedAt),
+    });
+    graves.push({ id: event.id, at: now });
+  }
+  return {
+    ...stored,
+    events,
+    tasks: [...(Array.isArray(stored.tasks) ? stored.tasks : []), ...tasks],
+    graves: [...(Array.isArray(stored.graves) ? stored.graves : []), ...graves],
+  };
+}
+
 function parse(stored: Partial<Snapshot>): Persisted {
   // A stale schema means the stored values no longer mean what they say.
   const settings =
@@ -1366,7 +1431,12 @@ function parse(stored: Partial<Snapshot>): Persisted {
       : DEFAULT_SETTINGS;
   return {
     schema: SCHEMA,
-    events: hydrateEvents(stored.events),
+    // Only the user's own events: `readEvent` drops a record with no width,
+    // so keeping one here is a local document the cloud copy never matches.
+    // Feeds share `hydrateEvents` and never sync, so they are not filtered.
+    events: hydrateEvents(stored.events).filter(
+      (e) => Number.isFinite(e.start) && Number.isFinite(e.end) && e.end > e.start,
+    ),
     tasks: hydrateTasks(stored.tasks),
     taskLists: (Array.isArray(stored.taskLists) ? stored.taskLists : [])
       .map(readTaskList)
@@ -1538,7 +1608,7 @@ function storeFeed(
 
 /**
  * A blob written before feeds had keys of their own carries them inline. Move
- * them across once, then rewrite the blob without them — leave it and the
+ * them across once; `hydrate` then rewrites the blob without them, or the
  * next launch reads and moves the same megabytes again.
  *
  * Deliberately not a `SCHEMA` bump: a bump resets settings, and where a
@@ -1551,17 +1621,21 @@ function migrateFeeds(legacy: Record<string, unknown>, base: Persisted) {
   for (const [id, events] of Object.entries(legacy)) {
     if (store.getItem(feedKey(id)) === null) storeFeed(id, hydrateEvents(events), budget);
   }
+}
+
+/** A migrated blob, written back once so the next launch does not redo it. */
+function rewrite(base: Persisted) {
+  const store = disk();
+  if (!store) return;
   try {
     const raw = JSON.stringify(base);
     store.setItem(KEY, raw);
     lastRaw = raw;
   } catch {
-    // The payloads are already out of the blob, where they can be dropped
-    // independently, and the next successful write finishes the job — but the
-    // blob still carries the megabytes that would not fit, so every launch
-    // will do this again until something gives. Same failure `write` reports
-    // and the same reason for reporting it: a storage refusal the user cannot
-    // see is one they cannot act on.
+    // The next successful write finishes the job, but until then every launch
+    // migrates again. Same failure `write` reports and the same reason for
+    // reporting it: a storage refusal the user cannot see is one they cannot
+    // act on.
     notify("Not saved. This browser is refusing to store data", "error");
   }
 }
@@ -1581,8 +1655,10 @@ function migrateFeeds(legacy: Record<string, unknown>, base: Persisted) {
  */
 function hydrate(raw: string): Snapshot {
   const stored: Partial<Snapshot> = JSON.parse(raw);
-  const base = parse(stored);
+  const migrated = migrateLegacyTasks(stored, Date.now());
+  const base = parse(migrated);
   if (stored.feeds) migrateFeeds(stored.feeds, base);
+  if (stored.feeds || migrated !== stored) rewrite(base);
   sweepFeeds(base.calendars);
   return { ...base, feeds: readFeeds(base.calendars) };
 }
