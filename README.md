@@ -737,6 +737,7 @@ this device throughout, the way it is whenever the link is not working.
 | `⌘D` / `⌘E` / `⌘Y` / `⌘L` | Day / week / year / life view. `⌘E` and not `⌘W`, which no browser will hand over |
 | `⌘B`                      | Sidebar                                                                           |
 | `←` `→`                   | Previous / next day (a week in the week view, a year in the year and life views)  |
+| `↑` `↓`                   | Previous / next week, on the dial                                                 |
 | `T`                       | Today                                                                             |
 | `F` / `⇧F`                | Ambient — chrome away, and with the screen as well                                |
 | `⌘↵` / `⌘⌫` / `esc`       | Save / delete / cancel in the editor                                              |

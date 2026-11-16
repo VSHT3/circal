@@ -2025,6 +2025,12 @@ function Shell() {
       "mod+shift+z": actions.redo,
       arrowleft: () => step(-1),
       arrowright: () => step(1),
+      // A week on the dial only: the year ring and life grid spend up/down on
+      // their own cursors, and unbound elsewhere the keys still scroll.
+      ...(view === "day" && {
+        arrowup: () => go({ day: addDays(current.current.day, -7) }, "replace"),
+        arrowdown: () => go({ day: addDays(current.current.day, 7) }, "replace"),
+      }),
       t: actions.goToday,
       f: () => enterAmbient(inAmbient ? "off" : "manual"),
       "shift+f": () => enterAmbient(inAmbient ? "off" : "manual", true),
