@@ -10,7 +10,7 @@ Four views, one idea at four scales: **dial** (`⌘D`) = one day · **week** (`�
 
 No account, no sync **unless a user asks for one**, no readable server-side state: user events in `localStorage` under `circal.v1`; optional cloud copy = one Postgres row per user, AES-GCM ciphertext sealed in browser by `vault.ts` (`cloudLink.ts`, `SYNC.md` Phase 2). No sign-in ⇒ app runs exactly as described, byte for byte; `supabase-js` fetched only when sync on. Ships as Cloudflare Worker: static assets + `/api/feed`, CORS proxy for ICS subscriptions, since no calendar host sends CORS headers. `supabase-js` talks straight to `*.supabase.co`, so sync needs no route of its own.
 
-`README.md` = user keyboard table + feature tour. This file = how to _edit_ code safely.
+`README.md` = short introduction. `MANUAL.md` = user keyboard table + feature tour. This file = how to _edit_ code safely.
 
 ## Architecture & Data Flow
 
