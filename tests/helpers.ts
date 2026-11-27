@@ -366,7 +366,11 @@ interface InstantMatchers<R = unknown> {
 }
 
 declare module "vitest" {
-  /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-empty-object-type */
-  interface Matchers<T = any> extends InstantMatchers<T> {}
-  /* eslint-enable @typescript-eslint/no-explicit-any, @typescript-eslint/no-empty-object-type */
+  // Merged declarations must repeat vitest's own type parameters by name, `T` unused or not.
+  /* eslint-disable @typescript-eslint/no-empty-object-type, @typescript-eslint/no-unused-vars */
+  interface Matchers<
+    R extends void | Promise<void> = void | Promise<void>,
+    T = unknown,
+  > extends InstantMatchers<R> {}
+  /* eslint-enable @typescript-eslint/no-empty-object-type, @typescript-eslint/no-unused-vars */
 }

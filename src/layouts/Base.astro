@@ -75,25 +75,17 @@ const registerServiceWorker = `window.addEventListener("load",()=>{navigator.ser
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="circal — a day is a circle" />
-    {
-      /* `summary_large_image` is the only card that shows a 1.91:1 image at
-         full width; `summary` would crop the wordmark to a square. */
-    }
+    {/* `summary_large_image` is the only card that shows a 1.91:1 image at
+         full width; `summary` would crop the wordmark to a square. */}
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content={ogImage} />
-    {
-      /* WebMCP is an origin trial: Chrome exposes `document.modelContext` on
-         this origin only with a registered token. Unset, nothing is emitted. */
-    }
-    {
-      import.meta.env.PUBLIC_WEBMCP_TRIAL_TOKEN && (
-        <meta http-equiv="origin-trial" content={import.meta.env.PUBLIC_WEBMCP_TRIAL_TOKEN} />
-      )
-    }
-    {
-      /* Only in production: a worker caching `astro dev`'s output would serve
-         a stale bundle over the one that just hot-reloaded. */
-    }
+    {/* WebMCP is an origin trial: Chrome exposes `document.modelContext` on
+         this origin only with a registered token. Unset, nothing is emitted. */}
+    {import.meta.env.PUBLIC_WEBMCP_TRIAL_TOKEN && (
+      <meta http-equiv="origin-trial" content={import.meta.env.PUBLIC_WEBMCP_TRIAL_TOKEN} />
+    )}
+    {/* Only in production: a worker caching `astro dev`'s output would serve
+         a stale bundle over the one that just hot-reloaded. */}
     {import.meta.env.PROD && <script is:inline set:html={registerServiceWorker} />}
   </head>
   <body class={scroll ? "overflow-y-auto" : undefined}>

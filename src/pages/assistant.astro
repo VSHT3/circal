@@ -28,24 +28,29 @@ const examples = [
         class="inline-flex items-center gap-2 text-[15px] font-medium tracking-[-0.02em] text-ink-2 transition-colors hover:text-ink"
         aria-label="Open circal"
       >
-        <svg viewBox="0 0 24 24" class="size-[15px]" aria-hidden="true"
-          ><circle cx="12" cy="12" r="10.5" fill="none" stroke="currentColor" stroke-width="1.5"
-          ></circle></svg
-        >
+        <svg viewBox="0 0 24 24" class="size-[15px]" aria-hidden="true">
+          <circle
+            cx="12"
+            cy="12"
+            r="10.5"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+          ></circle>
+        </svg>
         circal
       </a>
       <a
         href="https://github.com/VSHT3/circal/tree/main/mcp"
         class="text-[13px] text-ink-2 underline decoration-hairline underline-offset-4 hover:text-ink"
-        >Server documentation ↗</a
       >
+        Server documentation ↗
+      </a>
     </nav>
 
     <header class="mt-14 mb-10 sm:mt-18">
       <p class="label text-ink-2">MCP setup</p>
-      <h1
-        class="mt-4 text-[34px] leading-[1.1] font-medium tracking-[-0.035em] text-balance text-ink sm:text-[46px]"
-      >
+      <h1 class="mt-4 text-[34px] leading-[1.1] font-medium tracking-[-0.035em] text-balance text-ink sm:text-[46px]">
         Connect your AI agent.
       </h1>
       <p class="mt-4 max-w-[38rem] text-[16px] leading-[1.7] text-ink-2">
@@ -59,7 +64,9 @@ const examples = [
         class="rounded-xl border border-hairline bg-surface px-5 sm:px-7"
         aria-labelledby="connection-heading"
       >
-        <h2 id="connection-heading" class="sr-only">Connection options</h2>
+        <h2 id="connection-heading" class="sr-only">
+          Connection options
+        </h2>
         <div class="setup-row">
           <p class="text-[14px] text-ink">Client</p>
           <Dropdown
@@ -90,8 +97,10 @@ const examples = [
               data-connection="cloud"
               className="connection-radio"
             >
-              <span class="radio-circle" aria-hidden="true"><span data-radio-dot></span></span>Cloud
-              copy
+              <span class="radio-circle" aria-hidden="true">
+                <span data-radio-dot></span>
+              </span>
+              Cloud copy
             </IconButton>
             <IconButton
               label="Mirror file"
@@ -101,19 +110,17 @@ const examples = [
               data-connection="file"
               className="connection-radio"
             >
-              <span class="radio-circle" aria-hidden="true"
-                ><span data-radio-dot hidden></span></span
-              >Mirror file
+              <span class="radio-circle" aria-hidden="true">
+                <span data-radio-dot hidden></span>
+              </span>
+              Mirror file
             </IconButton>
           </div>
         </div>
         <div id="mirror-path-row" data-file-only hidden class="setup-row border-t border-hairline">
           <div>
-            <p class="text-[14px] text-ink">Mirror file path</p><p
-              class="mt-1 text-[13px] text-ink-2"
-            >
-              Paste the full path reported by --find.
-            </p>
+            <p class="text-[14px] text-ink">Mirror file path</p>
+            <p class="mt-1 text-[13px] text-ink-2">Paste the full path reported by --find.</p>
           </div>
           <div data-field="path">
             <TextField
@@ -122,7 +129,8 @@ const examples = [
               placeholder="/absolute/path/to/calendar.json"
               autoComplete="off"
               className="w-full font-mono"
-            /><p id="path-note" class="mt-2 text-[12px] leading-relaxed text-ink-2">
+            />
+            <p id="path-note" class="mt-2 text-[12px] leading-relaxed text-ink-2">
               The browser cannot read your file’s full path. This field stays on this page.
             </p>
           </div>
@@ -133,28 +141,28 @@ const examples = [
         hidden
         class="mt-5 rounded-lg border border-hairline bg-surface p-4 text-[14px] leading-[1.8] text-ink-2"
         aria-live="polite"
-      >
-      </aside>
+      ></aside>
 
       <p id="manual-requirements" class="mt-5 text-[13px] leading-[1.7] text-ink-2">
-        Requires <a
+        Requires{" "}
+        <a
           href="https://nodejs.org/en/download"
           class="text-ink underline decoration-hairline underline-offset-4"
-          >Node.js 22.22.3 or later</a
-        > on the computer running your agent. The server runs locally over stdio, including when you use
-        the cloud copy.
+        >
+          Node.js 22.22.3 or later
+        </a>{" "}
+        on the computer running your agent. The server runs locally over stdio, including when you
+        use the cloud copy.
       </p>
-      <noscript
-        ><p class="mt-4 text-[14px] text-ink-2">
+      <noscript>
+        <p class="mt-4 text-[14px] text-ink-2">
           Enable JavaScript to switch clients and generate configuration. The steps below connect
           omp to an existing cloud copy.
-        </p></noscript
-      >
+        </p>
+      </noscript>
 
       <section id="desktop-extension" hidden class="mt-12" aria-labelledby="desktop-heading">
-        <div
-          class="flex flex-wrap items-center justify-between gap-4 border-b border-hairline pb-5"
-        >
+        <div class="flex flex-wrap items-center justify-between gap-4 border-b border-hairline pb-5">
           <h2 id="desktop-heading" class="text-[20px] font-medium tracking-[-0.025em] text-ink">
             Install the Claude Desktop extension
           </h2>
@@ -168,9 +176,12 @@ const examples = [
         </p>
         <div data-cloud-only class="mt-5">
           <p class="setup-copy">
-            First enable Cloud in <a href="/" class="setup-link">circal Settings</a> and let your calendar
-            finish uploading. In the extension settings, leave Mirror file path empty and enter your cloud
-            email and existing encryption passphrase.
+            First enable Cloud in{" "}
+            <a href="/" class="setup-link">
+              circal Settings
+            </a>{" "}
+            and let your calendar finish uploading. In the extension settings, leave Mirror file
+            path empty and enter your cloud email and existing encryption passphrase.
           </p>
           <p class="setup-copy mt-3">
             Ask Claude to connect circal using <code>connect_cloud</code>, then enter the emailed
@@ -180,23 +191,24 @@ const examples = [
         </div>
         <div data-file-only hidden class="mt-5">
           <p class="setup-copy">
-            Connect a JSON file in <a href="/" class="setup-link">circal Settings → Mirror</a>, then
-            enter its absolute path in the extension's Mirror file path setting. Leave the cloud
-            fields empty. The macOS app's default mirror is
+            Connect a JSON file in{" "}
+            <a href="/" class="setup-link">
+              circal Settings → Mirror
+            </a>
+            , then enter its absolute path in the extension's Mirror file path setting. Leave the
+            cloud fields empty. The macOS app's default mirror is
             <code class="break-all">~/Library/Application Support/circal/calendar.json</code>;
             replace <code>~</code> with your home directory.
           </p>
         </div>
         <p class="setup-copy mt-5">
-          Ask Claude to call <code>sync_status</code> and check the transport, timezone and record counts
-          before making changes. The extension runs locally and does not connect Claude.ai.
+          Ask Claude to call <code>sync_status</code> and check the transport, timezone and record
+          counts before making changes. The extension runs locally and does not connect Claude.ai.
         </p>
       </section>
 
       <section id="manual-setup" class="mt-12" aria-labelledby="steps-heading">
-        <div
-          class="flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-5"
-        >
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-5">
           <h2 id="steps-heading" class="text-[20px] font-medium tracking-[-0.025em] text-ink">
             Follow these steps
           </h2>
@@ -216,10 +228,12 @@ const examples = [
         <ol class="flex flex-col">
           <li data-requires-local class="step-row">
             <div class="step-heading">
-              <span class="step-number" aria-hidden="true">1</span><div>
-                <h3 class="text-[15px] font-medium text-ink">Prepare your calendar</h3><p
-                  class="mt-1 text-[13px] leading-relaxed text-ink-2"
-                >
+              <span class="step-number" aria-hidden="true">
+                1
+              </span>
+              <div>
+                <h3 class="text-[15px] font-medium text-ink">Prepare your calendar</h3>
+                <p class="mt-1 text-[13px] leading-relaxed text-ink-2">
                   Connect a live copy before adding the server.
                 </p>
               </div>
@@ -227,9 +241,12 @@ const examples = [
             <div class="min-w-0">
               <div data-cloud-only>
                 <p class="setup-copy">
-                  In <a href="/" class="setup-link">circal</a>, open Settings → Cloud. Sign in and
-                  unlock your cloud copy with your passphrase. If this is your first time, let
-                  circal upload the calendar before continuing.
+                  In{" "}
+                  <a href="/" class="setup-link">
+                    circal
+                  </a>
+                  , open Settings → Cloud. Sign in and unlock your cloud copy with your passphrase.
+                  If this is your first time, let circal upload the calendar before continuing.
                 </p>
                 <p class="setup-copy mt-3">
                   On the computer running your agent, run the command below. Enter your email, the
@@ -238,9 +255,12 @@ const examples = [
               </div>
               <div data-file-only hidden>
                 <p class="setup-copy">
-                  In <a href="/" class="setup-link">circal</a>, open Settings → Mirror and connect a
-                  .json file. The macOS app creates a default mirror on first launch unless you have
-                  disconnected it.
+                  In{" "}
+                  <a href="/" class="setup-link">
+                    circal
+                  </a>
+                  , open Settings → Mirror and connect a .json file. The macOS app creates a default
+                  mirror on first launch unless you have disconnected it.
                 </p>
                 <p class="setup-copy mt-3">
                   Run the command below. It searches common locations and reports valid mirror files
@@ -250,11 +270,12 @@ const examples = [
               </div>
               <div class="code-box mt-4">
                 <div class="code-heading">
-                  <span class="text-[12px] text-ink-2">Terminal</span><IconButton
-                    label="Copy preparation command"
-                    data-copy="prepare"><Copy size={14} strokeWidth={1.75} /></IconButton
-                  >
-                </div><pre><code id="prepare-code">npx -y circal-mcp@latest login</code></pre>
+                  <span class="text-[12px] text-ink-2">Terminal</span>
+                  <IconButton label="Copy preparation command" data-copy="prepare">
+                    <Copy size={14} strokeWidth={1.75} />
+                  </IconButton>
+                </div>
+                <pre><code id="prepare-code">npx -y circal-mcp@latest login</code></pre>
               </div>
               <p data-cloud-only class="mt-3 text-[13px] leading-relaxed text-ink-2">
                 Login stores a session and a derived key on this computer. It never stores or sends
@@ -268,16 +289,22 @@ const examples = [
           </li>
           <li class="step-row border-t border-hairline">
             <div class="step-heading">
-              <span data-requires-local class="step-number" aria-hidden="true">2</span><div>
+              <span data-requires-local class="step-number" aria-hidden="true">
+                2
+              </span>
+              <div>
                 <h3 id="configure-heading" class="text-[15px] font-medium text-ink">
                   Configure your client
-                </h3><p id="client-caption" class="mt-1 text-[13px] leading-relaxed text-ink-2">
+                </h3>
+                <p id="client-caption" class="mt-1 text-[13px] leading-relaxed text-ink-2">
                   For omp
                 </p>
               </div>
             </div>
             <div class="min-w-0">
-              <p id="client-instruction" class="setup-copy">{initialClient.instruction}</p>
+              <p id="client-instruction" class="setup-copy">
+                {initialClient.instruction}
+              </p>
               <p id="config-warning" hidden class="mt-3 text-[13px] text-ink-2">
                 Enter your mirror file path above before copying this configuration.
               </p>
@@ -286,11 +313,14 @@ const examples = [
                   <span
                     id="config-destination"
                     class="min-w-0 truncate font-mono text-[12px] text-ink-2"
-                    >{initialClient.destination}</span
-                  ><IconButton label="Copy client configuration" data-copy="config"
-                    ><Copy size={14} strokeWidth={1.75} /></IconButton
                   >
-                </div><pre><code id="config-code">{initialConfig}</code></pre>
+                    {initialClient.destination}
+                  </span>
+                  <IconButton label="Copy client configuration" data-copy="config">
+                    <Copy size={14} strokeWidth={1.75} />
+                  </IconButton>
+                </div>
+                <pre><code id="config-code">{initialConfig}</code></pre>
               </div>
               <p id="client-alternative" class="mt-3 text-[13px] leading-[1.7] text-ink-2">
                 {initialClient.alternative}
@@ -298,40 +328,49 @@ const examples = [
               <a
                 id="client-docs"
                 href={initialClient.docs}
-                class="setup-link mt-3 inline-block text-[13px]">View omp docs ↗</a
+                class="setup-link mt-3 inline-block text-[13px]"
               >
+                View omp docs ↗
+              </a>
             </div>
           </li>
           <li data-requires-local class="step-row border-t border-hairline">
             <div class="step-heading">
-              <span class="step-number" aria-hidden="true">3</span><div>
-                <h3 class="text-[15px] font-medium text-ink">Check the connection</h3><p
-                  class="mt-1 text-[13px] leading-relaxed text-ink-2"
-                >
+              <span class="step-number" aria-hidden="true">
+                3
+              </span>
+              <div>
+                <h3 class="text-[15px] font-medium text-ink">Check the connection</h3>
+                <p class="mt-1 text-[13px] leading-relaxed text-ink-2">
                   Confirm the right calendar before making changes.
                 </p>
               </div>
             </div>
             <div class="min-w-0">
-              <p id="client-restart" class="setup-copy">{initialClient.restart}</p>
+              <p id="client-restart" class="setup-copy">
+                {initialClient.restart}
+              </p>
               <p class="setup-copy mt-3">
                 Ask your agent to call sync_status. Check the connection type, timezone and record
                 counts against your calendar.
               </p>
               <div class="code-box mt-4">
                 <div class="code-heading">
-                  <span class="text-[12px] text-ink-2">Ask your agent</span><IconButton
-                    label="Copy connection check prompt"
-                    data-copy="check"><Copy size={14} strokeWidth={1.75} /></IconButton
-                  >
-                </div><pre
-                  class="whitespace-pre-wrap"><code id="check-code">Call circal’s sync_status and tell me the transport, timezone and record counts. Do not change anything.</code></pre>
+                  <span class="text-[12px] text-ink-2">Ask your agent</span>
+                  <IconButton label="Copy connection check prompt" data-copy="check">
+                    <Copy size={14} strokeWidth={1.75} />
+                  </IconButton>
+                </div>
+                <pre class="whitespace-pre-wrap"><code id="check-code">Call circal’s sync_status and tell me the transport, timezone and record counts. Do not change anything.</code></pre>
               </div>
             </div>
           </li>
           <li data-requires-local class="step-row border-t border-hairline">
             <div class="step-heading">
-              <span class="step-number" aria-hidden="true">4</span><div>
+              <span class="step-number" aria-hidden="true">
+                4
+              </span>
+              <div>
                 <h3 class="text-[15px] font-medium text-ink">
                   Install the circal skill <span class="font-normal text-ink-2">(optional)</span>
                 </h3>
@@ -348,22 +387,25 @@ const examples = [
               </p>
               <div class="code-box mt-4">
                 <div class="code-heading">
-                  <span class="text-[12px] text-ink-2">Terminal</span><IconButton
-                    label="Copy skill installation command"
-                    data-copy="skills"><Copy size={14} strokeWidth={1.75} /></IconButton
-                  >
-                </div><pre><code id="skills-code">npx skills add VSHT3/circal --skill circal</code></pre>
+                  <span class="text-[12px] text-ink-2">Terminal</span>
+                  <IconButton label="Copy skill installation command" data-copy="skills">
+                    <Copy size={14} strokeWidth={1.75} />
+                  </IconButton>
+                </div>
+                <pre><code id="skills-code">npx skills add VSHT3/circal --skill circal</code></pre>
               </div>
               <p class="mt-3 text-[13px] leading-[1.7] text-ink-2">
                 Choose your agent in the installer and the scope you want. If it is not listed,
-                follow your client’s skill installation instructions and copy the complete <code
-                  class="font-mono text-[12px]">skills/circal</code
-                > folder, including its references. Some clients do not support skills.
+                follow your client’s skill installation instructions and copy the complete{" "}
+                <code class="font-mono text-[12px]">skills/circal</code> folder, including its
+                references. Some clients do not support skills.
               </p>
               <a
                 href="https://github.com/VSHT3/circal/tree/main/skills/circal"
-                class="setup-link mt-3 inline-block text-[13px]">Read the circal skill ↗</a
+                class="setup-link mt-3 inline-block text-[13px]"
               >
+                Read the circal skill ↗
+              </a>
             </div>
           </li>
         </ol>
@@ -378,13 +420,11 @@ const examples = [
         Start with a question. Review the date and calendar before approving a change.
       </p>
       <ul class="mt-5 grid gap-3 sm:grid-cols-2">
-        {
-          examples.map((example) => (
-            <li class="rounded-lg bg-surface px-4 py-3 text-[14px] leading-relaxed text-ink-2">
-              “{example}”
-            </li>
-          ))
-        }
+        {examples.map((example) => (
+          <li class="rounded-lg bg-surface px-4 py-3 text-[14px] leading-relaxed text-ink-2">
+            “{example}”
+          </li>
+        ))}
       </ul>
     </section>
 
@@ -418,29 +458,30 @@ const examples = [
       </ul>
       <div class="mt-6 grid gap-6 sm:grid-cols-2">
         <div>
-          <h3 class="text-[14px] font-medium text-ink">Disconnect a file</h3><p
-            class="mt-2 text-[13px] leading-[1.8] text-ink-2"
-          >
+          <h3 class="text-[14px] font-medium text-ink">Disconnect a file</h3>
+          <p class="mt-2 text-[13px] leading-[1.8] text-ink-2">
             Remove circal from your client’s MCP configuration and stop its server. Disconnecting
             Mirror in circal stops app sync; it does not revoke access to the file. Protect or
             remove that file separately.
           </p>
         </div>
         <div>
-          <h3 class="text-[14px] font-medium text-ink">Disconnect the cloud copy</h3><p
-            class="mt-2 text-[13px] leading-[1.8] text-ink-2"
-          >
-            Run <code class="font-mono text-[12px] text-ink">npx -y circal-mcp@latest logout</code> to
-            remove this machine’s saved session and key. Remove circal from your client’s configuration
-            too. Anyone who can read the credentials file can access your calendar.
+          <h3 class="text-[14px] font-medium text-ink">Disconnect the cloud copy</h3>
+          <p class="mt-2 text-[13px] leading-[1.8] text-ink-2">
+            Run <code class="font-mono text-[12px] text-ink">npx -y circal-mcp@latest logout</code>{" "}
+            to remove this machine’s saved session and key. Remove circal from your client’s
+            configuration too. Anyone who can read the credentials file can access your calendar.
           </p>
         </div>
       </div>
     </section>
     <footer class="mt-12 flex flex-wrap gap-5 border-t border-hairline pt-6 text-[13px] text-ink-2">
-      <a href="/" class="setup-link">Open circal</a><a href="/manifesto/" class="setup-link"
-        >Read the manifesto</a
-      >
+      <a href="/" class="setup-link">
+        Open circal
+      </a>
+      <a href="/manifesto/" class="setup-link">
+        Read the manifesto
+      </a>
     </footer>
   </main>
 </Base>

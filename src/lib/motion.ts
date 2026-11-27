@@ -41,6 +41,14 @@ export const MOOD_MS = 260;
 export const MODE_MS = 600;
 
 /**
+ * The selected day being stepped: the moon's phase easing to the next day's,
+ * its percentage counting along with it. Between the two beats above, because
+ * a day step is answered like a pointer but repeats like a held key, and at
+ * 260 ms a waxing disc read as a twitch rather than as a night passing.
+ */
+export const STEP_MS = 450;
+
+/**
  * The year ring unrolling into its row of the life grid, and rolling back up.
  *
  * Long, like the day zoom, and for the same reason: it is a change of *shape*

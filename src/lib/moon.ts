@@ -157,15 +157,16 @@ function elongOffset(t: Date, target: number): number {
   return ((((raw + 180) % 360) + 360) % 360) - 180;
 }
 
-/** A guess this close to `from` risks a ±1.5-day bracket that straddles
- *  it — see the "already at target" note in `nextPhase`. */
-const MIN_LEAD_DAYS = 2;
+/** Closer than an hour counts as already there: a root this model returned,
+ *  or a published one it disagrees with by minutes, has to mean "the next
+ *  one" when fed back in, not "this one again". */
+const AT_TARGET_CYCLES = 1 / (SYNODIC_DAYS * 24);
 const BRACKET_HALF_DAYS = 1.5;
 /** 40 halvings of a 3-day bracket is a fraction of a millisecond of
  *  residual — the loop's own resolution, not the algorithm's accuracy. */
 const BISECTION_STEPS = 40;
 
-/** The next instant the moon is new (`0`) or full (`0.5`), strictly after `from`. */
+/** The next instant the moon is new (`0`) or full (`0.5`), more than an hour after `from`. */
 export function nextPhase(from: Date, target: 0 | 0.5): Date {
   const current = moonPhase(from).phase;
   // Cycles until `target`, forward-only. `from` itself may already sit on
@@ -175,10 +176,13 @@ export function nextPhase(from: Date, target: 0 | 0.5): Date {
   // an instant from an exact new moon moves *away* from phase 0, and the
   // next time it reads 0 again is a full synodic month later.
   let deltaCycles = (((target - current) % 1) + 1) % 1;
-  if (deltaCycles * SYNODIC_DAYS < MIN_LEAD_DAYS) deltaCycles += 1;
+  if (deltaCycles < AT_TARGET_CYCLES) deltaCycles += 1;
 
   const guessMs = from.getTime() + deltaCycles * SYNODIC_DAYS * MS_PER_DAY;
-  let lo = guessMs - BRACKET_HALF_DAYS * MS_PER_DAY;
+  // Never before `from`: a bracket straddling it would hold the root just
+  // behind us as well as the one ahead. A target a day away still lies
+  // inside — skipping it was a waxing gibbous at 98% reading "full in 31 days".
+  let lo = Math.max(from.getTime(), guessMs - BRACKET_HALF_DAYS * MS_PER_DAY);
   let hi = guessMs + BRACKET_HALF_DAYS * MS_PER_DAY;
 
   // True elongation is monotonically increasing across a 3-day window —

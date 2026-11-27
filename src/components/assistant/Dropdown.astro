@@ -25,22 +25,20 @@ const { id, label, value, options, searchLabel } = Astro.props;
     <ChevronsUpDown size={15} strokeWidth={1.75} />
   </IconButton>
   <div data-popup hidden class="dropdown-popup">
-    {
-      searchLabel && (
-        <div class="dropdown-search">
-          <>
-            <Search size={17} strokeWidth={1.75} />
-            <TextField
-              defaultValue=""
-              label={searchLabel}
-              placeholder="Search clients…"
-              autoComplete="off"
-              className="dropdown-input"
-            />
-          </>
-        </div>
-      )
-    }
+    {searchLabel && (
+      <div class="dropdown-search">
+        <>
+          <Search size={17} strokeWidth={1.75} />
+          <TextField
+            defaultValue=""
+            label={searchLabel}
+            placeholder="Search clients…"
+            autoComplete="off"
+            className="dropdown-input"
+          />
+        </>
+      </div>
+    )}
     <ul
       id={`${id}-options`}
       role="listbox"
@@ -48,30 +46,30 @@ const { id, label, value, options, searchLabel } = Astro.props;
       tabindex="-1"
       class="dropdown-options no-scrollbar"
     >
-      {
-        options.map((option, index) => (
-          <li role="none">
-            <IconButton
-              id={`${id}-option-${index}`}
-              label={option.label}
-              role="option"
-              aria-selected={option.value === value}
-              tabIndex={-1}
-              data-option={option.value}
-              className="dropdown-option"
-            >
-              <>
-                <span>{option.label}</span>
-                <span data-check hidden={option.value !== value}>
-                  <Check size={15} strokeWidth={1.75} />
-                </span>
-              </>
-            </IconButton>
-          </li>
-        ))
-      }
+      {options.map((option, index) => (
+        <li role="none">
+          <IconButton
+            id={`${id}-option-${index}`}
+            label={option.label}
+            role="option"
+            aria-selected={option.value === value}
+            tabIndex={-1}
+            data-option={option.value}
+            className="dropdown-option"
+          >
+            <>
+              <span>{option.label}</span>
+              <span data-check hidden={option.value !== value}>
+                <Check size={15} strokeWidth={1.75} />
+              </span>
+            </>
+          </IconButton>
+        </li>
+      ))}
     </ul>
-    <p data-empty hidden class="px-4 py-5 text-[14px] text-ink-2">No clients found.</p>
+    <p data-empty hidden class="px-4 py-5 text-[14px] text-ink-2">
+      No clients found.
+    </p>
   </div>
 </circal-dropdown>
 

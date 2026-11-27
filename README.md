@@ -23,8 +23,8 @@ The idea of a round day comes from [Raycast's Radical](https://www.raycast.com).
 - **Backups.** Export everything to a file and import it again.
 - **AI assistants.** An MCP server lets an assistant read and edit your calendar. See [`mcp/README.md`](mcp/README.md).
 
-| Week | Life |
-| --- | --- |
+| Week                                   | Life                                   |
+| -------------------------------------- | -------------------------------------- |
 | ![The week view](public/tour/week.png) | ![The life view](public/tour/life.png) |
 
 ## Run it yourself

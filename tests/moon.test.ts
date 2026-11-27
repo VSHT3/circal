@@ -61,6 +61,22 @@ describe("moonPhase reference anchors", () => {
   });
 });
 
+describe("nextPhase close to its target", () => {
+  it.each([
+    { name: "a day before full", target: 0.5 as const, want: Date.UTC(2010, 7, 24, 17, 5) },
+    { name: "a day before new", target: 0 as const, want: Date.UTC(2001, 0, 24, 13, 7) },
+  ])("finds the one $name rather than the next cycle's", ({ target, want }) => {
+    const got = nextPhase(new Date(want - MS_PER_DAY), target).getTime();
+    expect(Math.abs(got - want) / MS_PER_HOUR).toBeLessThan(2);
+  });
+
+  it("finds one two hours ahead", () => {
+    const full = nextPhase(new Date(Date.UTC(2010, 7, 1)), 0.5).getTime();
+    const got = nextPhase(new Date(full - 2 * MS_PER_HOUR), 0.5).getTime();
+    expect(Math.abs(got - full)).toBeLessThan(60_000);
+  });
+});
+
 /* -------------------------- nextPhase round trip ----------------------------- */
 
 describe("nextPhase round trip: 200 consecutive new moons from 2000", () => {
