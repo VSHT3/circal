@@ -73,6 +73,7 @@ import { formatCount, formatLifeDate, lifeSpan } from "@/lib/life";
 import { notify } from "@/lib/notify";
 import { mirror, mirrorSupported, useMirror } from "@/lib/mirrorLink";
 import { REMIND_LEADS, remindLabel } from "@/lib/remind";
+import { SLEEP_ROUTINE_MAX, SLEEP_TARGET_MAX, SLEEP_TARGET_MIN } from "@/lib/sleep";
 import {
   AMBIENT_DELAYS,
   BACKUP_INTERVALS,
@@ -696,6 +697,9 @@ export default function Settings({
     wakingFrom,
     wakingTo,
     autoSchedule,
+    sleep,
+    sleepTarget,
+    sleepRoutine,
   } = settings;
   const reducedMotion = useReducedMotion();
   const [feedUrl, setFeedUrl] = useState("");
@@ -2155,6 +2159,14 @@ export default function Settings({
                 arrives: soonest deadline first, inside these hours, never over a block you placed.
                 The sidebar's Fill free time runs the same rule by hand.
               </InfoEntry>
+              <InfoEntry name="Suggested bedtime">
+                Worked back from the morning: your usual wake time is the start of your waking
+                hours, moved earlier when tomorrow's first event, its travel and your morning
+                routine need it. Bedtime is that minus the sleep you ask for, or the end of whatever
+                keeps you up. The dial draws the night as a dotted arc outside the rim, from the
+                evening on, and today's card prints the two times. All-day and free events are
+                ignored. Nothing rings: a web page cannot wake you.
+              </InfoEntry>
             </>
           ),
           rows: [
@@ -2190,6 +2202,62 @@ export default function Settings({
                 />
               ),
             },
+            {
+              label: "Suggest a bedtime",
+              keywords: "sleep bed wake night alarm morning routine",
+              description: "A sleep arc on the dial, worked back from tomorrow morning",
+              control: (
+                <Switch
+                  checked={sleep}
+                  onChange={(on) => store.setToggle("sleep", on)}
+                  label="Suggest a bedtime"
+                />
+              ),
+            },
+            ...(sleep
+              ? [
+                  {
+                    label: "Sleep",
+                    keywords: "sleep hours target night",
+                    control: (
+                      <Select
+                        label="Sleep you want each night"
+                        value={String(sleepTarget)}
+                        onChange={(next) => store.setSleep(Number(next), sleepRoutine)}
+                        options={[
+                          ...new Set([
+                            ...Array.from(
+                              { length: (SLEEP_TARGET_MAX - SLEEP_TARGET_MIN) / 30 + 1 },
+                              (_, i) => SLEEP_TARGET_MIN + i * 30,
+                            ),
+                            sleepTarget,
+                          ]),
+                        ]
+                          .sort((a, b) => a - b)
+                          .map((minutes) => ({
+                            value: String(minutes),
+                            label: formatDuration(minutes),
+                          }))}
+                      />
+                    ),
+                  },
+                  {
+                    label: "Morning routine",
+                    keywords: "sleep wake up morning leave",
+                    description: "From waking to leaving, before travel",
+                    control: (
+                      <NumberField
+                        label="Morning routine in minutes"
+                        value={sleepRoutine}
+                        onChange={(next) => store.setSleep(sleepTarget, next)}
+                        suffix="min"
+                        min={0}
+                        max={SLEEP_ROUTINE_MAX}
+                      />
+                    ),
+                  },
+                ]
+              : []),
           ],
         },
         {

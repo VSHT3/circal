@@ -1,4 +1,5 @@
 import { download } from "@/lib/backup";
+import { notify } from "@/lib/notify";
 import { canvasSnapshot } from "@/components/react/ui/canvasSnapshot";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -92,7 +93,7 @@ function embeddedFonts(): Promise<string> {
 }
 
 /** Freeze the drawn face, including the canvas year marks and the HTML readout, without exporting app chrome. */
-export async function faceSvg(stage: HTMLElement): Promise<string> {
+export async function faceSvg(stage: HTMLElement, size = FILE_SIZE): Promise<string> {
   await document.fonts.ready;
   const source = stage.querySelector<SVGSVGElement>(":scope > svg");
   if (!source) throw new Error("No face to export");
@@ -103,8 +104,8 @@ export async function faceSvg(stage: HTMLElement): Promise<string> {
   const root = element("svg", {
     xmlns: NS,
     viewBox: `${view.x} ${view.y} ${view.width} ${view.height}`,
-    width: 1600,
-    height: 1600,
+    width: size,
+    height: size,
   });
   const style = element("style");
   style.textContent = await embeddedFonts();
@@ -251,30 +252,67 @@ export async function faceSvg(stage: HTMLElement): Promise<string> {
   return new XMLSerializer().serializeToString(root);
 }
 
-export async function saveFace(format: "svg" | "png"): Promise<boolean> {
+/** A saved file's side in pixels, and the clipboard's: twice that, since a
+ *  pasted face usually lands in a document that is then zoomed. */
+const FILE_SIZE = 1600;
+const CLIPBOARD_SIZE = 3200;
+
+function exportStage(): HTMLElement {
   const stage = document.querySelector<HTMLElement>("[data-export-face]");
-  if (!stage) throw new Error("Open the day or year view to save a face");
-  const svg = await faceSvg(stage);
-  const name = `circal-${stage.dataset.exportFace}-${stage.dataset.exportName}`;
-  if (format === "svg") return download(`${name}.svg`, "image/svg+xml", svg);
+  if (!stage) throw new Error("Open the day or year view first");
+  return stage;
+}
+
+/** The SVG is given its own pixel size before it is drawn, so the canvas
+ *  rasterises vectors at that size instead of scaling a smaller bitmap. */
+async function facePng(stage: HTMLElement, size: number): Promise<Blob> {
+  const svg = await faceSvg(stage, size);
   const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
   try {
     const image = new Image();
     image.src = url;
     await image.decode();
     const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 1600;
+    canvas.width = canvas.height = size;
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Could not draw the export");
-    context.drawImage(image, 0, 0, 1600, 1600);
-    const png = await new Promise<Blob>((resolve, reject) =>
+    context.drawImage(image, 0, 0, size, size);
+    return await new Promise<Blob>((resolve, reject) =>
       canvas.toBlob(
         (blob) => (blob ? resolve(blob) : reject(new Error("Could not encode the export"))),
         "image/png",
       ),
     );
-    return download(`${name}.png`, "image/png", png);
   } finally {
     URL.revokeObjectURL(url);
+  }
+}
+
+export async function saveFace(format: "svg" | "png"): Promise<boolean> {
+  const stage = exportStage();
+  const name = `circal-${stage.dataset.exportFace}-${stage.dataset.exportName}`;
+  if (format === "svg") return download(`${name}.svg`, "image/svg+xml", await faceSvg(stage));
+  return download(`${name}.png`, "image/png", await facePng(stage, FILE_SIZE));
+}
+
+/**
+ * The face onto the clipboard as a PNG, and the toast that says so. Shared by
+ * the settings button and the palette, which is why the notice lives here.
+ *
+ * The `ClipboardItem` is built before anything is awaited and handed the PNG
+ * as a promise: Safari only allows a clipboard write started inside the
+ * gesture, and rendering the face takes longer than the gesture lasts.
+ */
+export async function copyFace(): Promise<void> {
+  try {
+    if (typeof ClipboardItem === "undefined" || !navigator.clipboard?.write)
+      throw new Error("This browser cannot copy images");
+    const stage = exportStage();
+    await navigator.clipboard.write([
+      new ClipboardItem({ "image/png": facePng(stage, CLIPBOARD_SIZE) }),
+    ]);
+    notify("Copied the face. It includes visible event details");
+  } catch (error) {
+    notify(error instanceof Error ? error.message : "Could not copy the face", "error");
   }
 }

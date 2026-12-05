@@ -14,6 +14,7 @@
 
 import { derivedEventId, fromIcs, toIcs } from "./ics";
 import { isThemeName } from "./theme";
+import { readSleepRoutine, readSleepTarget } from "./sleep";
 import { placeForZone } from "./places";
 import {
   DEFAULT_SETTINGS,
@@ -400,6 +401,11 @@ export function readSettings(value: unknown): Settings {
     // Off unless the backup says so — a restore must not start writing to
     // the calendar because the field was absent.
     autoSchedule: value.autoSchedule === true,
+    // Off unless the backup says so, as every switch that arrived after the
+    // first release reads.
+    sleep: value.sleep === true,
+    sleepTarget: readSleepTarget(value.sleepTarget),
+    sleepRoutine: readSleepRoutine(value.sleepRoutine),
   };
 }
 

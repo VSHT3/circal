@@ -25,8 +25,9 @@ event and task gestures. Dismiss it with **Start using circal** or Escape. Its d
 stays on this device, independent of calendar backups and sync.
 
 **Settings → Data → Images** saves the selected day or year as SVG or a 1600-pixel
-PNG. It includes the visible event details and readout, uses the selected theme and
-clock, and creates the image locally without uploading it.
+PNG, or copies it to the clipboard as a 3200-pixel PNG ("Copy the face as an image"
+in the palette does the same). It includes the visible event details and readout,
+uses the selected theme and clock, and creates the image locally without uploading it.
 
 The **Dial** setting (`⌘,`) picks how the face names its hours:
 
@@ -294,7 +295,16 @@ Two optional annotations, both configured in **Settings** (`⌘,`):
   rather than beside it, because two rings a few units apart read as one line
   doubled by mistake. This is the one thing the circle can show that a grid
   cannot, and its shape visibly turns through the year. Polar day and polar
-  night are handled; the band simply fills or vanishes.
+  night are handled; the band simply fills or vanishes. Two small ticks just
+  outside the rim mark the exact minutes of sunrise and sunset.
+- **Suggested bedtime.** Off by default, under **Settings → Day**. The night is
+  worked back from the morning: your usual wake time is the start of your
+  waking hours, moved earlier when tomorrow's first event, its travel time and
+  your morning routine need it, and bedtime is that minus the sleep you ask
+  for. An event that runs late moves bedtime to its end. The night is drawn as
+  a dotted arc just outside the rim, on today from 18:00 on, and the card
+  prints the two times (`Bed by 23:45 · up 07:45`). All-day and free events are
+  ignored. Nothing rings, since a web page cannot wake you.
 - **A second timezone.** Pick a zone and its `00 · 06 · 12 · 18` appear on an
   outer ring, rotated so they sit where those hours fall on _your_ day. The
   caption names the city and how far ahead or behind you it is — `Tokyo +7`,

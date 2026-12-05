@@ -37,6 +37,7 @@ import { leadOf } from "@/lib/remind";
 import { placeName } from "@/lib/travel";
 import { cn } from "@/lib/utils";
 import { TOTALS_POSITIONS, type Settings, type TotalsPosition } from "@/lib/store";
+import type { SleepPlan } from "@/lib/sleep";
 import type { DialPlacement } from "./types";
 
 export interface CenterPanelProps {
@@ -63,6 +64,9 @@ export interface CenterPanelProps {
    * inside this component and placed by the same loop.
    */
   items: DialPlacement[];
+  /** The night `now` is in or coming up to, on today's face only: one line
+   *  under the card, built here because wording and `Clock` live here. */
+  sleep: SleepPlan | null;
   /** Live drag-to-create range, in minutes since midnight. */
   drag: { start: number; end: number } | null;
   hovered: string | null;
@@ -148,6 +152,7 @@ export default function CenterPanel({
   settings,
   ambient,
   items,
+  sleep,
   drag,
   hovered,
   onHover,
@@ -260,6 +265,32 @@ export default function CenterPanel({
     </motion.span>
   ) : null;
   const centred = totalsAt === "center" ? totalsLine : null;
+  /**
+   * The night, as two times. Before bedtime it is an instruction with its
+   * reason; after it the bedtime is gone and what is left is the sleep still
+   * to be had, rounded down for `untilText`'s reason. A night something cut
+   * short says how short, since the two times alone hide the subtraction.
+   */
+  const sleepLine =
+    sleep && !drag ? (
+      <motion.span
+        key="sleep"
+        className="font-mono font-medium whitespace-nowrap text-ink-3 uppercase"
+        style={{ fontSize: `${9.5 * u}px`, letterSpacing: "0.16em" }}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: reducedMotion ? 0 : MOOD_MS / 1000, ease: EASE }}
+      >
+        {now < sleep.bed
+          ? `Bed by ${formatTimeShort(sleep.bed, clock)} · up ${formatTimeShort(sleep.wake, clock)}${
+              sleep.minutes < settings.sleepTarget ? ` · ${formatDuration(sleep.minutes)}` : ""
+            }`
+          : `Up ${formatTimeShort(sleep.wake, clock)} · ${formatDuration(
+              Math.floor((sleep.wake.getTime() - now.getTime()) / 60_000),
+            )} of sleep left`}
+      </motion.span>
+    ) : null;
   const centredItems = items.filter((placement) => placement.at === "center");
 
   return (
@@ -336,7 +367,7 @@ export default function CenterPanel({
           and a cut beside a readout that is gliding into its span reads as
           the card having crashed rather than left. */}
         <AnimatePresence initial={false}>
-          {!drag && (shown.length > 0 || centred || centredItems.length > 0) && (
+          {!drag && (shown.length > 0 || centred || sleepLine || centredItems.length > 0) && (
             <motion.div
               key="card"
               className="absolute top-1/2 left-1/2 flex flex-col items-center"
@@ -670,6 +701,7 @@ export default function CenterPanel({
               )}
 
               <AnimatePresence initial={false}>{centred}</AnimatePresence>
+              <AnimatePresence initial={false}>{sleepLine}</AnimatePresence>
               {centredItems.map((placement) => (
                 <div key={placement.item}>{placement.node}</div>
               ))}

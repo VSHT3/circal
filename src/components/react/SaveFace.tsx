@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { Download } from "lucide-react";
+import { ClipboardCopy, Download } from "lucide-react";
 import { ActionPill } from "@/components/react/ui/primitives";
 import { notify } from "@/lib/notify";
-import { saveFace } from "@/components/react/ui/faceExport";
+import { copyFace, saveFace } from "@/components/react/ui/faceExport";
 
 export default function SaveFace() {
   const [saving, setSaving] = useState(false);
@@ -17,9 +17,24 @@ export default function SaveFace() {
       setSaving(false);
     }
   }
+  async function copy() {
+    setSaving(true);
+    await copyFace();
+    setSaving(false);
+  }
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
+        <ActionPill
+          label="Copy face as an image"
+          icon={
+            <>
+              <ClipboardCopy size={13} strokeWidth={1.75} /> Copy
+            </>
+          }
+          disabled={saving}
+          onClick={() => void copy()}
+        />
         <ActionPill
           label="Save face as SVG"
           icon={
@@ -42,7 +57,8 @@ export default function SaveFace() {
         />
       </div>
       <span className="caption">
-        Save the day or year face. Visible event details travel with the image; nothing is uploaded.
+        Copy or save the day or year face. Visible event details travel with the image; nothing is
+        uploaded.
       </span>
     </>
   );

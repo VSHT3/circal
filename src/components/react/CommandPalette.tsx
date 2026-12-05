@@ -12,6 +12,7 @@ import {
   CalendarClock,
   CalendarDays,
   CalendarSearch,
+  ClipboardCopy,
   Circle,
   CircleDot,
   Clock3,
@@ -666,6 +667,17 @@ export default function CommandPalette({
         run: () => {
           actions.exportBackup();
           onClose();
+        },
+      },
+      // The palette closes first: the face is behind it, and what is copied
+      // is what is drawn.
+      {
+        id: "cmd-copy-face",
+        icon: <ClipboardCopy {...CHROME_ICON_PROPS} />,
+        title: "Copy the face as an image",
+        run: () => {
+          onClose();
+          actions.copyFace();
         },
       },
       {

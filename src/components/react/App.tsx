@@ -28,6 +28,7 @@ import {
   type Occurrence,
 } from "@/lib/events";
 import { HORIZON_DAYS, schedule, splitSchedule } from "@/lib/plan";
+import { sleepPlan, type SleepNights } from "@/lib/sleep";
 import { PLANS_MAX, readEstimate, remainingMinutes, type Task } from "@/lib/tasks";
 import {
   defaultCalendarId,
@@ -53,6 +54,7 @@ import { cue } from "@/lib/feedback";
 import { placeForZone } from "@/lib/places";
 import { refreshFeed } from "@/lib/feeds";
 import { notify } from "@/lib/notify";
+import { copyFace } from "@/components/react/ui/faceExport";
 import { startCloud } from "@/lib/cloudLink";
 import { startMirror } from "@/lib/mirrorLink";
 import { defaultStart, quickTaskDraft } from "@/lib/quickadd";
@@ -677,6 +679,34 @@ function Shell() {
     () => dayAgenda(previewed, calendars, day, previewedTasks),
     [previewed, calendars, day, previewedTasks],
   );
+  /**
+   * The two nights this day's face touches, when suggested bedtime is on.
+   * Read off `visible` rather than the drag preview: a bedtime that slides
+   * while an arc is being dragged is a second thing moving on the rim.
+   */
+  const sleep = useMemo<SleepNights | null>(() => {
+    if (!settings.sleep) return null;
+    const rule = {
+      target: settings.sleepTarget,
+      routine: settings.sleepRoutine,
+      wake: settings.wakingFrom,
+    };
+    const before = addDays(day, -1);
+    const on = dayAgenda(visible, calendars, day, tasks).all;
+    return {
+      last: sleepPlan(before, dayAgenda(visible, calendars, before, tasks).all, on, rule),
+      tonight: sleepPlan(day, on, dayAgenda(visible, calendars, addDays(day, 1), tasks).all, rule),
+    };
+  }, [
+    settings.sleep,
+    settings.sleepTarget,
+    settings.sleepRoutine,
+    settings.wakingFrom,
+    visible,
+    calendars,
+    tasks,
+    day,
+  ]);
   const defaultCalendar = defaultCalendarId(calendars, settings.defaultCalendar);
   const feedIds = useMemo(
     () => new Set(calendars.filter((c) => c.feed).map((c) => c.id)),
@@ -1781,6 +1811,7 @@ function Shell() {
       redo: () => notify(store.redo() ? "Redone" : "Nothing to redo"),
       exportIcs: () => void exportIcs(store.snapshot()),
       exportBackup: () => void exportBackup(store.snapshot()),
+      copyFace: () => void copyFace(),
       importFile,
       refreshFeeds: () => {
         const subscriptions = calendars.filter((c) => c.feed);
@@ -2697,6 +2728,7 @@ function Shell() {
                     settings={settings}
                     widgets={dialWidgets}
                     zonePlace={zonePlace}
+                    sleep={sleep}
                     pending={pending}
                     slots={slots}
                     onBookSlot={bookSlot}

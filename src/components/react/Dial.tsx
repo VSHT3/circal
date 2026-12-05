@@ -28,12 +28,14 @@ import {
   dayKey,
   daysBetween,
   formatTime,
+  isSameDay,
   snap,
   startOfDay,
 } from "@/lib/time";
 import { INTRO_SWEEP_MS } from "@/lib/motion";
 import type { Settings } from "@/lib/store";
 import type { Task } from "@/lib/tasks";
+import { sleepNow, sleepSpans, type SleepNights } from "@/lib/sleep";
 import { THEME_PALETTES } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { useElementSize, useHotkeys } from "./hooks";
@@ -88,6 +90,12 @@ export interface DialProps {
    * halves switch independently of yours: two places, two cycles.
    */
   zonePlace: Place | null;
+  /**
+   * The night before this day and the night after it, when suggested bedtime
+   * is on. Derived by the shell from two more days' agendas, which is why it
+   * is not read off `settings` here.
+   */
+  sleep: SleepNights | null;
   /**
    * The event the open editor is about to create, or `null`. The ghost that
    * outlives the drag: drawn where the arc will be, in the colour the editor
@@ -403,6 +411,7 @@ export default function Dial({
   settings,
   widgets,
   zonePlace,
+  sleep,
   pending,
   slots,
   onBookSlot,
@@ -542,6 +551,10 @@ export default function Dial({
    * and half of one is not a reference.
    */
   const zoneOn = ambient ? ambientZoneRing : true;
+  const sleepArcs = useMemo(() => (sleep ? sleepSpans(day, now, sleep) : null), [sleep, day, now]);
+  // Today only: "bed by" on another day's face is an instruction about a
+  // night that is not this one.
+  const sleepLine = sleep && isSameDay(day, now) ? sleepNow(now, sleep) : null;
   const bandDay = ambient ? ambientDaylight : daylight;
   const bandNight = ambient ? ambientMoonlight : moonlight;
   const band =
@@ -1062,6 +1075,7 @@ export default function Dial({
         dragging={dragging}
         ghost={about}
         slots={slotGhosts}
+        sleep={sleepArcs}
         gesturing={draw !== null || adjust !== null}
         intro={intro}
         shimmer={shimmer}
@@ -1122,6 +1136,7 @@ export default function Dial({
           settings={settings}
           ambient={ambient}
           items={items}
+          sleep={sleepLine}
           drag={
             draw && draw.sweep !== 0 ? drawnSpan(draw, day) : adjust ? dragSpan(adjust, day) : null
           }

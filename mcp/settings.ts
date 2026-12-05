@@ -21,6 +21,7 @@ import {
 } from "@/lib/store";
 import { MIN_DURATION } from "@/lib/quickadd";
 import { REMIND_LEADS } from "@/lib/remind";
+import { SLEEP_ROUTINE_MAX, SLEEP_TARGET_MAX, SLEEP_TARGET_MIN } from "@/lib/sleep";
 import { THEMES } from "@/lib/theme";
 import { MINUTES_PER_DAY, isZone } from "@/lib/time";
 import { carried, type WriteResult } from "./domain";
@@ -139,6 +140,21 @@ export const settingsPatchSchema = z
         `End of the waking window in whole minutes since midnight, 0 to ${MINUTES_PER_DAY}; must be after wakingFrom.`,
       ),
     autoSchedule: z.boolean(),
+    sleep: z
+      .boolean()
+      .describe(
+        "Suggested bedtime: draws a sleep arc on the dial, worked back from the next morning.",
+      ),
+    sleepTarget: z
+      .number()
+      .describe(
+        `Sleep asked for, in whole minutes from ${SLEEP_TARGET_MIN} to ${SLEEP_TARGET_MAX}, inclusive.`,
+      ),
+    sleepRoutine: z
+      .number()
+      .describe(
+        `Whole minutes between waking and leaving, 0 to ${SLEEP_ROUTINE_MAX}. The usual wake time is wakingFrom.`,
+      ),
   } satisfies { [K in keyof Preferences]: z.ZodType<Preferences[K]> })
   .partial();
 

@@ -202,6 +202,8 @@ export interface ShellActions {
   redo: () => void;
   exportIcs: () => void;
   exportBackup: () => void;
+  /** The day or year face onto the clipboard, as a PNG. */
+  copyFace: () => void;
   importFile: () => void;
   /** Pull every subscription now, regardless of age. */
   refreshFeeds: () => void;

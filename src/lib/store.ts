@@ -82,6 +82,12 @@ import type { PickedPlace } from "./places";
 import { dayNoteId, isDayNoteDay, readDayNotes, type DailyNote } from "./dayNotes";
 import { COUNTDOWN_TARGETS, readCountdownTo, type CountdownTo } from "./widgets";
 import { WEATHER_EXTRAS, readWeatherExtra, type WeatherExtra } from "./weather";
+import {
+  SLEEP_ROUTINE_DEFAULT,
+  SLEEP_TARGET_DEFAULT,
+  readSleepRoutine,
+  readSleepTarget,
+} from "./sleep";
 import { derivedEventId } from "./ics";
 import { isRecord } from "./utils";
 
@@ -552,6 +558,16 @@ export interface Settings {
    * unasked is something you turn on, never something you discover.
    */
   autoSchedule: boolean;
+  /**
+   * Suggested bedtime: a sleep arc on the rim and one line under the card,
+   * worked backwards from tomorrow's first commitment. `sleepTarget` is the
+   * sleep asked for and `sleepRoutine` the minutes between waking and
+   * leaving; the usual wake time is `wakingFrom`, since "the hours I am up"
+   * was already a setting and a second spelling of it could disagree.
+   */
+  sleep: boolean;
+  sleepTarget: number;
+  sleepRoutine: number;
 }
 
 /** The switches: every field of `Settings` that is a plain boolean. */
@@ -764,6 +780,9 @@ export const DEFAULT_SETTINGS: Settings = {
   // Opt-in: writes to the calendar nobody asked for are the one thing an
   // instrument must never surprise anybody with.
   autoSchedule: false,
+  sleep: false,
+  sleepTarget: SLEEP_TARGET_DEFAULT,
+  sleepRoutine: SLEEP_ROUTINE_DEFAULT,
 };
 
 /** The three every install starts with. Unstamped for `seed`'s reason: they
@@ -1141,6 +1160,9 @@ export function sane(settings: Settings): Settings {
     // stylesheet block answers — chrome half-drawn in two greyscales at once.
     theme: isThemeName(settings.theme) ? settings.theme : DEFAULT_SETTINGS.theme,
     ...waking,
+    sleep: settings.sleep === true,
+    sleepTarget: readSleepTarget(settings.sleepTarget),
+    sleepRoutine: readSleepRoutine(settings.sleepRoutine),
   };
   // Earlier releases allowed shared tiles; keep the moon stable and move only collisions.
   const occupied = new Set<TotalsPosition>();
@@ -2830,6 +2852,13 @@ export const store = {
   setWeekStart(weekStart: WeekStart) {
     const base = fresh();
     commit(withSettings(base, sane({ ...base.settings, weekStart })), false);
+  },
+
+  /** The sleep asked for and the morning's run-up, in minutes; `sane()`
+   *  clamps both through `sleep.ts`' own readers. */
+  setSleep(sleepTarget: number, sleepRoutine: number) {
+    const base = fresh();
+    commit(withSettings(base, sane({ ...base.settings, sleepTarget, sleepRoutine })), false);
   },
 
   /** The window free time is counted against, in minutes since midnight.

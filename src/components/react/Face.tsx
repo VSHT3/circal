@@ -58,6 +58,7 @@ import {
   statusOf,
   travelMinutes,
   type Calendar,
+  type Gap,
   type Occurrence,
 } from "@/lib/events";
 import { MarkGlyph } from "@/components/react/ui/icons";
@@ -173,6 +174,9 @@ export interface FaceProps {
    *  day, drawn as ghost arcs under everything the day itself holds. Plain
    *  white like every range that is not an event — see `SLOT_ALPHA`. */
   slots?: FaceGhost[] | null;
+  /** The suggested night, clipped to this day: a dotted arc outside the
+   *  track. Dotted because it is an estimate, the run-up's own reason. */
+  sleep?: Gap[] | null;
   /** A gesture is in flight, so the now-hand recedes: it marks a time nobody
    *  is reading, and at full white it competes with the range being drawn. */
   gesturing?: boolean;
@@ -329,6 +333,7 @@ export default function Face({
   dragging = null,
   ghost = null,
   slots = null,
+  sleep = null,
   gesturing = false,
   intro = false,
   shimmer = null,
@@ -592,6 +597,7 @@ export default function Face({
               clock={clock}
               theme={theme}
               place={band.place}
+              horizon
               daylight={band.daylight}
               moonlight={band.moonlight}
               radius={DIAL.TRACK}
@@ -636,6 +642,27 @@ export default function Face({
               moonlight={zoneBand.moonlight}
               radius={DIAL.ZONE_BAND}
             />
+          </Fade>
+        )}
+        {sleep && sleep.length > 0 && (
+          <Fade key="sleep">
+            <g pointerEvents="none">
+              {sleep.map((span) => (
+                <path
+                  key={span.start}
+                  d={arcPath(DIAL.SLEEP, angleAt(span.start, clock), angleAt(span.end, clock))}
+                  fill="none"
+                  // The night band's own violet: this is the night, said a
+                  // second way, and like the band it is data about the day
+                  // rather than chrome.
+                  stroke={wash(theme, 150, 132, 255, 0.6)}
+                  strokeWidth={2}
+                  strokeLinecap="round"
+                  // `0.01` of ink under a round cap is a dot; see `travelDots`.
+                  strokeDasharray="0.01 6"
+                />
+              ))}
+            </g>
           </Fade>
         )}
         {zoneRing && (
@@ -798,6 +825,7 @@ function SunBand({
   daylight,
   moonlight,
   radius,
+  horizon = false,
 }: {
   day: Date;
   clock: Clock;
@@ -806,6 +834,9 @@ function SunBand({
   daylight: boolean;
   moonlight: boolean;
   radius: number;
+  /** Tick the exact sunrise and sunset. Yours only: the second zone's hours
+   *  can fall outside this day, and a mark for one of two is half an answer. */
+  horizon?: boolean;
 }) {
   const reducedMotion = useReducedMotion();
   const halves = useMemo(() => {
@@ -864,6 +895,20 @@ function SunBand({
     return lit.map((segments, half) => ({ segments, ...sweeps[half] }));
   }, [day, clock, place, radius, theme]);
 
+  // Where the sun crosses the horizon, to the minute. The band says roughly
+  // where the day is, since it fades through twilight by design; these two
+  // ticks are the part of it you can read a time off.
+  const marks = useMemo(() => {
+    if (!horizon) return [];
+    const { sunrise, sunset } = sunTimes(day, place);
+    return [sunrise, sunset]
+      .filter((m): m is number => m !== null && m >= 0 && m <= MINUTES_PER_DAY)
+      .map((m) => {
+        const deg = angleAt(m, clock);
+        return { from: polar(radius + 3.5, deg), to: polar(radius + 8, deg) };
+      });
+  }, [horizon, day, place, clock, radius]);
+
   // Each half is masked by a stroke of its own that draws itself along the
   // face, from that half's own first minute and in the direction the day runs.
   // A band is a thing that happens *over* a day, so it arrives over one —
@@ -913,6 +958,18 @@ function SunBand({
             />
           ))}
         </g>
+      ))}
+      {marks.map((mark, i) => (
+        <line
+          key={i}
+          x1={mark.from.x}
+          y1={mark.from.y}
+          x2={mark.to.x}
+          y2={mark.to.y}
+          stroke={wash(theme, 255, 198, 124, 0.8)}
+          strokeWidth={1.5}
+          strokeLinecap="round"
+        />
       ))}
     </g>
   );

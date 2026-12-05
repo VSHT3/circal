@@ -71,6 +71,12 @@ export const DIAL = {
   HAND_PIP: 3.6,
 
   /**
+   * The suggested night's dotted arc: outside the track and inside the second
+   * zone's band, twelve units from each. Dotted is what keeps it from reading
+   * as the track doubled, which a solid line this close would.
+   */
+  SLEEP: 412,
+  /**
    * The second zone's lightcycle band, and the ring its quarter-hours are
    * named on. Both belong to the other place, so they sit together outside
    * everything of yours, and 21 units of black separate the band from your
