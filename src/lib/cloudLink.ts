@@ -643,28 +643,31 @@ function rememberedRev(): number {
  * loop. Read from a failed request rather than asked for, because there is no
  * API that answers "are you paused" — a paused project simply refuses the
  * connection, which is indistinguishable from a dropped network and wants the
- * same sentence either way.
+ * same sentence either way. Written for the person syncing, not whoever runs
+ * the project: they have no dashboard to resume anything from.
  */
 const DOWN =
-  "circal could not reach the cloud copy. A free Supabase project is paused after a week idle — resume it in the dashboard. Your calendar is whole on this device meanwhile.";
+  "Can't reach the sync server. Your calendar is safe on this device and syncs again once the server is back.";
 
+/** Each browser words a refused fetch its own way: Chrome "Failed to fetch",
+ *  Firefox "NetworkError…", Safari "Load failed", Ladybird "CORS-preflight
+ *  check failed". PostgREST hands them back prefixed "TypeError:". */
 const UNREACHABLE =
-  /failed to fetch|networkerror|network request failed|load failed|econn|503|504|unavailable|timeout/i;
+  /^TypeError\b|failed to fetch|networkerror|network request failed|load failed|cors|preflight|econn|503|504|unavailable|timeout/i;
 
 /**
  * Anything thrown or returned as an error, as a sentence. A message this file
  * does not recognise is passed through — Supabase's own wording about an
  * expired code or a rate limit is more use than a paraphrase of it — and
- * anything that reads as an unreachable project becomes `DOWN`.
+ * anything that reads as an unreachable server becomes `DOWN`. A rejected
+ * `fetch` is a `TypeError` by spec, and supabase-js's auth client rewraps it
+ * as `AuthRetryableFetchError`; both are recognised by kind before wording.
  */
-function describe(error: unknown): string {
-  const message =
-    typeof error === "object" &&
-    error !== null &&
-    "message" in error &&
-    typeof error.message === "string"
-      ? error.message
-      : "";
+export function describeCloudError(error: unknown): string {
+  if (error instanceof TypeError) return DOWN;
+  if (typeof error !== "object" || error === null) return DOWN;
+  if ("name" in error && error.name === "AuthRetryableFetchError") return DOWN;
+  const message = "message" in error && typeof error.message === "string" ? error.message : "";
   return !message || UNREACHABLE.test(message) ? DOWN : message;
 }
 
@@ -676,7 +679,7 @@ async function fetchRow(db: SupabaseClient): Promise<CloudRow | null> {
     .select("rev, version, zone, payload")
     .eq("user_id", userId)
     .maybeSingle();
-  if (error) throw new Error(describe(error));
+  if (error) throw new Error(describeCloudError(error));
   return readCloudRow(data);
 }
 
@@ -707,7 +710,7 @@ async function replace(
     // 23505 = unique violation: the row exists now, written by another device
     // in the time this one spent sealing its own.
     if (error?.code === "23505") return false;
-    if (error) throw new Error(describe(error));
+    if (error) throw new Error(describeCloudError(error));
     return true;
   }
 
@@ -717,7 +720,7 @@ async function replace(
     .eq("user_id", userId)
     .eq("rev", expected)
     .select("rev");
-  if (error) throw new Error(describe(error));
+  if (error) throw new Error(describeCloudError(error));
   return (data?.length ?? 0) === 1;
 }
 
@@ -892,7 +895,7 @@ function write(): Promise<void> {
       setStatus({ state: "live", message: "", at: Date.now() });
     })
     .catch((error: unknown) => {
-      fail(describe(error));
+      fail(describeCloudError(error));
     });
   writing = done;
   return done;
@@ -917,7 +920,7 @@ async function poll(merging = true): Promise<void> {
   try {
     found = await fetchRow(db);
   } catch (error: unknown) {
-    fail(describe(error));
+    fail(describeCloudError(error));
     return;
   }
   if (found === null) startedEmpty = true;
@@ -1191,7 +1194,7 @@ export const cloud = {
     if (!db) return;
     const { error } = await db.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
     if (error) {
-      fail(describe(error));
+      fail(describeCloudError(error));
       return;
     }
     setStatus({
@@ -1212,7 +1215,7 @@ export const cloud = {
     if (!db) return;
     const { error } = await db.auth.verifyOtp({ email, token: code, type: "email" });
     if (error) {
-      fail(describe(error));
+      fail(describeCloudError(error));
       return;
     }
     setStatus({
@@ -1250,7 +1253,7 @@ export const cloud = {
     try {
       found = await fetchRow(db);
     } catch (error: unknown) {
-      fail(describe(error));
+      fail(describeCloudError(error));
       return;
     }
 
@@ -1261,7 +1264,7 @@ export const cloud = {
       // `derive` throws only on a payload it cannot parse; a wrong passphrase
       // is silent here and surfaces at the first `open`, which is `cloudTake`'s
       // `null` and the branch that refuses to write.
-      fail(error instanceof UnreadablePayload ? LOCKED : describe(error));
+      fail(error instanceof UnreadablePayload ? LOCKED : describeCloudError(error));
       return;
     }
 

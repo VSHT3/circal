@@ -1,0 +1,35 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.VSHT3/circal",
+  "title": "circal",
+  "description": "Read and edit your circal calendar: events, tasks, daily notes, free time and settings.",
+  "websiteUrl": "https://circal.day/assistant/",
+  "repository": {
+    "url": "https://github.com/VSHT3/circal",
+    "source": "github",
+    "subfolder": "mcp"
+  },
+  "version": "0.7.1",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "circal-mcp",
+      "version": "0.7.1",
+      "transport": { "type": "stdio" },
+      "environmentVariables": [
+        {
+          "name": "CIRCAL_FILE",
+          "description": "Path to the calendar's mirror file. Omit when signed in to the cloud copy with `circal-mcp login`.",
+          "isRequired": false,
+          "format": "filepath"
+        },
+        {
+          "name": "CIRCAL_CALENDAR",
+          "description": "Default calendar for new events.",
+          "isRequired": false,
+          "format": "string"
+        }
+      ]
+    }
+  ]
+}

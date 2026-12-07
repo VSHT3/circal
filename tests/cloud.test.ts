@@ -7,6 +7,7 @@ import {
   cloudPlan,
   cloudResume,
   cloudTake,
+  describeCloudError,
   readCloudRow,
   type CloudRow,
 } from "@/lib/cloudLink";
@@ -600,5 +601,29 @@ describe("whether a remembered key still fits the box", () => {
     { name: "too few bytes to hold a box", payload: bytesToBase64Url(new Uint8Array(20)) },
   ])("opens rather than blaming the key for $name", ({ payload }) => {
     expect(cloudResume(salt(7), payload)).toBe("open");
+  });
+});
+
+describe("an unreachable server, in every browser's words", () => {
+  const down = describeCloudError(new TypeError("Failed to fetch"));
+
+  it.each([
+    { name: "Ladybird", error: new TypeError("CORS-preflight check failed") },
+    { name: "Safari", error: new TypeError("Load failed") },
+    { name: "Firefox", error: new TypeError("NetworkError when attempting to fetch resource.") },
+    { name: "PostgREST's rewrap", error: { message: "TypeError: CORS-preflight check failed" } },
+    { name: "the auth client's rewrap", error: { name: "AuthRetryableFetchError", message: "{}" } },
+  ])("reads $name as the server being down", ({ error }) => {
+    expect(describeCloudError(error)).toBe(down);
+  });
+
+  it("names no browser error and no dashboard", () => {
+    expect(down).not.toMatch(/fetch|cors|dashboard/i);
+  });
+
+  it("passes Supabase's own sentence through", () => {
+    expect(describeCloudError({ message: "Token has expired or is invalid" })).toBe(
+      "Token has expired or is invalid",
+    );
   });
 });
