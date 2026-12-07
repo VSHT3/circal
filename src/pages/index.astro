@@ -36,7 +36,11 @@ const jsonLd = JSON.stringify({
       offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
       license: "https://www.gnu.org/licenses/agpl-3.0.html",
       image: new URL("/og.png", site),
-      screenshot: [new URL("/tour/week.png", site), new URL("/tour/life.png", site)],
+      screenshot: [
+        new URL("/tour/day.png", site),
+        new URL("/tour/week.png", site),
+        new URL("/tour/year.png", site),
+      ],
       featureList: [
         "Day view as a 24-hour dial with events drawn as arcs",
         "Week view as seven concentric rings",
