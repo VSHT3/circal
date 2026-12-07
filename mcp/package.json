@@ -3,7 +3,7 @@
   "version": "0.7.1",
   "mcpName": "io.github.VSHT3/circal",
   "type": "module",
-  "description": "MCP server for circal — read and write your calendar through its mirror file or its encrypted cloud copy",
+  "description": "MCP server for circal. Reads and writes your calendar through its mirror file or its encrypted cloud copy.",
   "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",
