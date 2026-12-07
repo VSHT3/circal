@@ -6,19 +6,87 @@ import Base from "@/layouts/Base.astro";
  * a 200 for any URL made each typo a duplicate of the home page in a search
  * index. The app lives at `/` with its state in the query, so nothing else
  * needs the fallback.
+ *
+ * The zero is the dial: 24-hour face, midnight on top, the hand at 04:04.
  */
+
+const C = 50;
+const RIM = 46;
+const point = (deg: number, r: number) => {
+  const a = (deg * Math.PI) / 180;
+  return [C + r * Math.sin(a), C - r * Math.cos(a)].map((n) => n.toFixed(2));
+};
+// One tick per hour, the four quarters longer, as on the app's face.
+const ticks = Array.from({ length: 24 }, (_, hour) => {
+  const major = hour % 6 === 0;
+  const [x1, y1] = point(hour * 15, RIM - (major ? 7 : 4));
+  const [x2, y2] = point(hour * 15, RIM - 1.5);
+  return { x1, y1, x2, y2, major };
+});
+const minute = (m: number) => m * 0.25;
+const [handX, handY] = point(minute(4 * 60 + 4), 38);
+// One event, 09:00–12:30, so the face reads as a calendar rather than a clock.
+const [arcX1, arcY1] = point(minute(9 * 60), 37);
+const [arcX2, arcY2] = point(minute(12 * 60 + 30), 37);
 ---
 
-<Base title="Not found · circal" description="This page does not exist." scroll noindex>
-  <main class="mx-auto w-full max-w-[36rem] px-6 pt-14 pb-24 sm:pt-20">
-    <h1 class="text-[34px] leading-[1.08] font-medium tracking-[-0.035em] text-ink sm:text-[44px]">
-      Nothing here.
-    </h1>
-    <p class="caption mt-5">This page does not exist.</p>
-    <p class="mt-8 text-[15px]">
-      <a href="/" class="text-ink-2 transition-colors hover:text-ink">
+<Base title="Not found · circal" description="This page does not exist." noindex>
+  <main class="grid min-h-dvh place-items-center px-6">
+    <div class="flex flex-col items-center text-center">
+      <h1
+        aria-label="404"
+        class="flex items-center gap-[0.06em] text-[clamp(112px,30vw,240px)] leading-none font-extralight tracking-[-0.04em] text-ink tabular-nums"
+      >
+        <span aria-hidden="true">4</span>
+        <svg viewBox="0 0 100 100" class="size-[0.76em]" fill="none" aria-hidden="true">
+          <circle cx={C} cy={C} r={RIM} class="stroke-ink" stroke-width="1.5"></circle>
+          {ticks.map((t) => (
+            <line
+              x1={t.x1}
+              y1={t.y1}
+              x2={t.x2}
+              y2={t.y2}
+              class={t.major ? "stroke-ink-3" : "stroke-ink-4"}
+              stroke-width="1.25"
+              stroke-linecap="round"
+            />
+          ))}
+          <path
+            d={`M${arcX1} ${arcY1}A37 37 0 0 1 ${arcX2} ${arcY2}`}
+            class="stroke-accent"
+            stroke-width="4"
+            stroke-linecap="round"
+          ></path>
+          <line
+            x1={C}
+            y1={C}
+            x2={handX}
+            y2={handY}
+            class="stroke-ink"
+            stroke-width="1.25"
+            stroke-linecap="round"
+          ></line>
+          <circle cx={handX} cy={handY} r="2" class="fill-ink"></circle>
+        </svg>
+        <span aria-hidden="true">4</span>
+      </h1>
+      <p class="mt-8 text-[17px] text-ink-2">This page does not exist.</p>
+      <a
+        href="/"
+        class="mt-10 inline-flex items-center gap-2 text-[15px] text-ink-3 transition-colors hover:text-ink"
+      >
+        <svg viewBox="0 0 24 24" class="size-[14px]" aria-hidden="true">
+          <circle
+            cx="12"
+            cy="12"
+            r="10.5"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+          ></circle>
+        </svg>
         Open circal
       </a>
-    </p>
+    </div>
   </main>
 </Base>
