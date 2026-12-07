@@ -1,5 +1,10 @@
 # circal-mcp
 
+[![circal MCP server](https://glama.ai/mcp/servers/VSHT3/circal/badges/score.svg)](https://glama.ai/mcp/servers/VSHT3/circal)
+
+The server is listed on [Glama](https://glama.ai/mcp/servers/VSHT3/circal),
+where you can browse its tools and check its quality score before installing.
+
 A stdio [MCP](https://modelcontextprotocol.io) server that reads and writes
 the user's own circal calendar, through circal's own domain layer
 (`src/lib/events.ts`, `recur.ts`, `quickadd.ts`, `mutate.ts`, `backup.ts`, …),
