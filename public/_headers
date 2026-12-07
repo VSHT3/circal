@@ -4,7 +4,7 @@
 # an asset never reaches the Worker at all: with `assets.binding` set and
 # `run_worker_first` unset, Cloudflare's asset server answers first and the
 # script is only invoked on a miss. So `worker/index.ts` sets the same headers
-# on the SPA fallback it serves for an unmatched path, and this covers
+# on the 404 page it serves for an unmatched path, and this covers
 # everything else. The two lists must agree — change one, change the other.
 #
 # The CSP is deliberately partial, and the reasoning lives beside the copy in

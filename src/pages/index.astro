@@ -1,12 +1,87 @@
 ---
 import Base from "@/layouts/Base.astro";
 import App from "@/components/react/App";
+
+const description =
+  "A free, private calendar that draws your day as a 24-hour dial, with each event as an arc. Week rings, a year ring and a life grid. Works offline.";
+
+/**
+ * Who this site is, for search engines and assistants. `WebSite` is how Google
+ * picks the site name above a result; `alternateName` separates this circal
+ * from the unrelated companies that share the word. Only claims a visitor can
+ * check on the page: no rating, no review count.
+ */
+const site = Astro.site!;
+const jsonLd = JSON.stringify({
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": new URL("/#website", site),
+      name: "circal",
+      alternateName: ["circal.day", "circal calendar"],
+      url: site,
+    },
+    {
+      "@type": "WebApplication",
+      "@id": new URL("/#app", site),
+      name: "circal",
+      url: site,
+      description,
+      applicationCategory: "ProductivityApplication",
+      applicationSubCategory: "Calendar",
+      operatingSystem: "Any",
+      browserRequirements: "Requires JavaScript",
+      isAccessibleForFree: true,
+      offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+      license: "https://www.gnu.org/licenses/agpl-3.0.html",
+      image: new URL("/og.png", site),
+      screenshot: [new URL("/tour/week.png", site), new URL("/tour/life.png", site)],
+      featureList: [
+        "Day view as a 24-hour dial with events drawn as arcs",
+        "Week view as seven concentric rings",
+        "Year ring and life grid",
+        "Tasks with deadlines, planned by dragging onto the dial",
+        "A Markdown note for every day",
+        "ICS calendar subscriptions",
+        "Works offline as an installable web app",
+        "Data stored in the browser; optional end-to-end encrypted sync",
+        "MCP server for AI assistants",
+      ],
+      sameAs: ["https://github.com/VSHT3/circal"],
+      isPartOf: { "@id": new URL("/#website", site) },
+    },
+  ],
+});
 ---
 
-<Base
-  title="circal. a day is a circle."
-  description="A calendar that draws your day as a twenty-four hour dial, with each event as an arc. Our time is what we truly have."
->
+<Base title="circal: a circular calendar. a day is a circle." description={description}>
+  <script type="application/ld+json" slot="head" set:html={jsonLd} />
+  {/* The island below renders nothing on the server, so without this the page's
+      HTML holds no words at all: crawlers that do not run JavaScript (most AI
+      ones) and screen readers before hydration would find an empty document.
+      It says what the dial shows and nothing more, and stays for assistive
+      technology after the app paints. */}
+  <header class="sr-only">
+    <h1>circal, a calendar that draws your day as a circle</h1>
+    <p>
+      circal shows a day as a 24-hour dial. Events are arcs on the dial and the hand points at the
+      current minute. The week is seven rings, the year is one ring with a mark per day, and the
+      life grid is one dot for every day you get.
+    </p>
+    <p>
+      Events and tasks, a Markdown note for every day, and subscriptions to .ics calendars. It works
+      offline and installs from the browser. Your calendar is stored in your browser; sync between
+      devices is optional and end-to-end encrypted. An MCP server lets an AI assistant read and edit
+      it. Free and open source.
+    </p>
+    <nav>
+      <a href="/tour/">Tour</a>
+      <a href="/manifesto/">Manifesto</a>
+      <a href="/assistant/">Connect an AI assistant</a>
+      <a href="https://github.com/VSHT3/circal">Source code</a>
+    </nav>
+  </header>
   {/* `client:only` on purpose: the island renders the current time and reads
       localStorage, so any server-rendered markup would be wrong by the time it
       hydrated. There is no static shell worth shipping for a live clock. */}

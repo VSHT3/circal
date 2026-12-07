@@ -1,0 +1,24 @@
+# circal
+
+> circal (circal.day) is a free, open-source calendar web app that draws a day as a 24-hour dial. Events are arcs on the dial and the hand points at the current minute. It is not related to the solar developer Circal, the Hydro CIRCAL aluminium product or circal.io.
+
+- Four views of the same days: the day dial, the week as seven concentric rings, the year as one ring with a mark per day, and a life grid with one dot for every day of a life.
+- Events and tasks. Tasks have a deadline and are planned by dragging them onto the dial.
+- A Markdown note for every day.
+- Subscriptions to `.ics` calendar links.
+- Works offline and installs from the browser as an app.
+- Private by default: the calendar is stored in the browser. Sync between devices is optional and end-to-end encrypted, so the server holds only data it cannot read. No account is needed.
+- An MCP server (`circal-mcp` on npm) lets AI assistants read and edit the calendar.
+- License: AGPL-3.0.
+
+## Pages
+
+- [App](https://circal.day/): the calendar itself
+- [Tour](https://circal.day/tour/): how to read each view, event gestures, task planning and keyboard shortcuts
+- [Manifesto](https://circal.day/manifesto/): why a day is drawn as a circle
+- [Connect an AI agent](https://circal.day/assistant/): MCP setup for Claude and other MCP clients
+
+## Source
+
+- [GitHub repository](https://github.com/VSHT3/circal)
+- [MCP server README](https://github.com/VSHT3/circal/tree/main/mcp)

@@ -30,9 +30,8 @@ const SNIFF_BYTES = 1024;
  * `assets.binding` is set and `run_worker_first` is not, so Cloudflare's asset
  * server answers first. `public/_headers` is what covers those. This copy
  * covers the rest — an unmatched path falls through to the Worker, which hands
- * it back to `ASSETS` for the single-page-application fallback, and that
- * response is ours. Same list in both, or a deep link gets a weaker page than
- * the root does.
+ * it back to `ASSETS` for the 404 page, and that response is ours. Same list
+ * in both, or a dead link gets a weaker page than the root does.
  *
  * The CSP is deliberately partial. `frame-ancestors`, `object-src` and
  * `base-uri` cannot break a page that frames nothing, embeds no plugins and

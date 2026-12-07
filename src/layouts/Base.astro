@@ -27,9 +27,11 @@ interface Props {
    * is the one thing here that is taller than the window.
    */
   scroll?: boolean;
+  /** For the 404 page: a dead URL must not be indexed as a page of the site. */
+  noindex?: boolean;
 }
 
-const { title, description, scroll = false } = Astro.props;
+const { title, description, scroll = false, noindex = false } = Astro.props;
 
 /**
  * Absolute, because every crawler that reads these requires it — a relative
@@ -64,11 +66,12 @@ const registerServiceWorker = `window.addEventListener("load",()=>{navigator.ser
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="circal" />
-    <link rel="canonical" href={canonical} />
+    {noindex ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={canonical} />}
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="circal" />
+    <meta property="og:locale" content="en_US" />
     <meta property="og:url" content={canonical} />
     <meta property="og:image" content={ogImage} />
     <meta property="og:image:type" content="image/png" />
@@ -84,6 +87,7 @@ const registerServiceWorker = `window.addEventListener("load",()=>{navigator.ser
     {import.meta.env.PUBLIC_WEBMCP_TRIAL_TOKEN && (
       <meta http-equiv="origin-trial" content={import.meta.env.PUBLIC_WEBMCP_TRIAL_TOKEN} />
     )}
+    <slot name="head" />
     {/* Only in production: a worker caching `astro dev`'s output would serve
          a stale bundle over the one that just hot-reloaded. */}
     {import.meta.env.PROD && <script is:inline set:html={registerServiceWorker} />}

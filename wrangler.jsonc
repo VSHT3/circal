@@ -33,6 +33,9 @@
     "directory": "./dist",
     "binding": "ASSETS",
     "html_handling": "force-trailing-slash",
-    "not_found_handling": "single-page-application",
+    // A real 404 (`src/pages/404.astro`), not the app: the dial served with a
+    // 200 on every unknown path made each typo a duplicate home page in search
+    // indexes. The app's own state lives in the query on `/`.
+    "not_found_handling": "404-page",
   },
 }
