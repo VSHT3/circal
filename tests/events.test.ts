@@ -18,6 +18,7 @@ import {
   SLOT_SHARE_MIN,
   TRAVEL_MAX,
   bookedBlock,
+  continuations,
   clashesWith,
   clipToDay,
   colorOf,
@@ -737,6 +738,63 @@ describe("travel time", () => {
     { value: TRAVEL_MAX, read: TRAVEL_MAX },
   ])("readTravel reads $value as $read", ({ value, read }) => {
     expect(readTravel(value)).toBe(read);
+  });
+});
+
+describe("continuations: tonight's overrun drawn into this morning", () => {
+  const on = (specs: Array<{ start: string; end: string; travel?: number }>, nowMin: number) =>
+    continuations(
+      dayAgenda(
+        specs.map((spec, i) => event({ id: `e${i}`, ...spec })),
+        [cal],
+        day("2026-03-08"),
+      ).timed,
+      nowMin,
+    ).map(({ occ, start, end, after, ends }) => ({ id: occ.event.id, start, end, after, ends }));
+
+  it("lays tomorrow's share from midnight to where the event ends", () => {
+    expect(on([{ start: "2026-03-08 23:00", end: "2026-03-09 07:00" }], 19 * 60)).toEqual([
+      { id: "e0", start: 0, end: 420, after: Infinity, ends: true },
+    ]);
+  });
+
+  it("stops at the hand, never claiming hours today still has, and says it was cut", () => {
+    expect(on([{ start: "2026-03-08 23:00", end: "2026-03-09 07:00" }], 300)).toEqual([
+      { id: "e0", start: 0, end: 300, after: Infinity, ends: false },
+    ]);
+  });
+
+  it("stops short of this morning's first arc on its lane, run-up included", () => {
+    const spans = on(
+      [
+        { start: "2026-03-08 06:00", end: "2026-03-08 07:00", travel: 30 },
+        { start: "2026-03-08 23:00", end: "2026-03-09 08:00" },
+      ],
+      19 * 60,
+    );
+    expect(spans).toEqual([{ id: "e1", start: 0, end: 330, after: 0, ends: false }]);
+  });
+
+  it("draws nothing over last night's own tail", () => {
+    expect(
+      on(
+        [
+          { start: "2026-03-07 23:00", end: "2026-03-08 07:00" },
+          { start: "2026-03-08 23:00", end: "2026-03-09 07:00" },
+        ],
+        19 * 60,
+      ),
+    ).toEqual([]);
+  });
+
+  it("fills to the hand when tomorrow is a whole day of the span", () => {
+    expect(on([{ start: "2026-03-08 22:00", end: "2026-03-10 09:00" }], 600)).toEqual([
+      { id: "e0", start: 0, end: 600, after: Infinity, ends: false },
+    ]);
+  });
+
+  it("ignores an event that ends exactly at midnight", () => {
+    expect(on([{ start: "2026-03-08 22:00", end: "2026-03-09 00:00" }], 19 * 60)).toEqual([]);
   });
 });
 

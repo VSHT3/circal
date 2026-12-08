@@ -1160,6 +1160,41 @@ export function bookedBlock(occ: Occurrence): Gap | null {
   return occ.endMin > start ? { start, end: occ.endMin } : null;
 }
 
+/** Tonight's overrun, as drawn into this morning: `start` is always `0`,
+ *  `after` is the minutes left before the next thing on its lane begins, and
+ *  `ends` says whether `end` is the event's own end rather than a clip. */
+export interface Continuation extends Gap {
+  occ: Occurrence;
+  after: number;
+  ends: boolean;
+}
+
+/**
+ * What of each occurrence running past midnight tomorrow holds, laid onto the
+ * hours of today the hand has already passed. The caller asks on today only.
+ *
+ * Clipped to `nowMin` because those hours are spent: drawn ahead of the hand
+ * the piece would claim minutes today still has. Stopped short of the first
+ * thing on its own lane, footprint and run-up included, so an hour this
+ * morning actually held is never painted over by one tomorrow will.
+ */
+export function continuations(occurrences: Occurrence[], nowMin: number): Continuation[] {
+  const out: Continuation[] = [];
+  for (const occ of occurrences) {
+    if (!occ.continuesAfter || occ.event.allDay) continue;
+    // Only the last day of the span ends partway; any day before it is whole.
+    const runs = occ.dayIndex < occ.dayCount - 1 ? MINUTES_PER_DAY : minutesOfDay(occ.end);
+    let next = Infinity;
+    for (const other of occurrences) {
+      if (other === occ || other.lane !== occ.lane || other.event.allDay) continue;
+      next = Math.min(next, other.startMin - travelMinutes(other));
+    }
+    const end = Math.min(runs, nowMin, next);
+    if (end > 0) out.push({ occ, start: 0, end, after: next - end, ends: end === runs });
+  }
+  return out;
+}
+
 /**
  * The holes in a day, at least `minMinutes` wide, inside `[from, to]`.
  *

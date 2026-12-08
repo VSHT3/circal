@@ -1076,6 +1076,7 @@ export default function Dial({
         ghost={about}
         slots={slotGhosts}
         sleep={sleepArcs}
+        overrun
         gesturing={draw !== null || adjust !== null}
         intro={intro}
         shimmer={shimmer}

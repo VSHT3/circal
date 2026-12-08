@@ -53,6 +53,7 @@ import {
 import {
   bookedBlock,
   colorOf,
+  continuations,
   inkOn,
   markOf,
   statusOf,
@@ -177,6 +178,9 @@ export interface FaceProps {
   /** The suggested night, clipped to this day: a dotted arc outside the
    *  track. Dotted because it is an estimate, the run-up's own reason. */
   sleep?: Gap[] | null;
+  /** On today, tonight's event that runs past midnight also draws what
+   *  tomorrow holds of it, dotted, into this morning's spent hours. */
+  overrun?: boolean;
   /** A gesture is in flight, so the now-hand recedes: it marks a time nobody
    *  is reading, and at full white it competes with the range being drawn. */
   gesturing?: boolean;
@@ -334,6 +338,7 @@ export default function Face({
   ghost = null,
   slots = null,
   sleep = null,
+  overrun = false,
   gesturing = false,
   intro = false,
   shimmer = null,
@@ -515,6 +520,14 @@ export default function Face({
     return { pairs, ends };
   }, [joinAdjacent, occurrences]);
 
+  const overruns = useMemo(
+    () => (overrun && today ? continuations(occurrences, nowMin) : []),
+    [overrun, today, occurrences, nowMin],
+  );
+  /** Tonight's arcs whose tail carries on over the top: flat at midnight, so
+   *  the two pieces meet as one band rather than as two capped ends. */
+  const carried = useMemo(() => new Set(overruns.map(({ occ }) => occ.key)), [overruns]);
+
   const renderArc = (occ: Occurrence) => (
     <EventArc
       key={occ.key}
@@ -529,7 +542,7 @@ export default function Face({
       dragging={dragging === occ.event.id}
       gap={gaps.get(occ.key) ?? NO_NEIGHBOUR}
       joinBefore={joins?.ends.get(occ.key)?.before ?? false}
-      joinAfter={joins?.ends.get(occ.key)?.after ?? false}
+      joinAfter={(joins?.ends.get(occ.key)?.after ?? false) || carried.has(occ.key)}
       intro={intro ? introDelay(occ.startMin, clock, 200) : null}
       onHover={onHover}
       onGrab={onGrab}
@@ -745,6 +758,24 @@ export default function Face({
             />
           ),
       )}
+      {/* Under the day's own arcs, for the slots' reason: tomorrow is context
+          here, and anything this morning held paints over it. */}
+      {overruns.map(({ occ, end, after, ends }) => (
+        <OverrunArc
+          key={occ.key}
+          occ={occ}
+          clock={clock}
+          theme={theme}
+          end={end}
+          after={after}
+          ends={ends}
+          color={colorOf(occ.event, calendars)}
+          grown={hovered === occ.key || dragging === occ.event.id}
+          locked={feedIds.has(occ.event.calendarId)}
+          onHover={onHover}
+          onGrab={onGrab}
+        />
+      ))}
 
       {occurrences.map((occ) =>
         joins && occ.task && occ.startMin === occ.endMin ? null : renderArc(occ),
@@ -1870,6 +1901,127 @@ function SlotArc({
       strokeWidth={ARC_HAIRLINE}
       pointerEvents="none"
     />
+  );
+}
+
+/** Tomorrow's tail as shares of the event's own colour: a past arc's 0.42 at
+ *  midnight, so the step there reads as the day changing, down to a floor
+ *  that still shows the round end against the void. */
+const OVERRUN_FROM = 0.42;
+const OVERRUN_TO = 0.13;
+
+/** The tail's rim: its weight, and the share of the event's colour it is
+ *  drawn in. Solid, because a gradient this thin blurs into the cap; short of
+ *  full colour, so it marks the end without being the loudest thing on the
+ *  lane. The tail brightens into it over its last `OVERRUN_LEAD` instead. */
+const OVERRUN_RIM = 2;
+const OVERRUN_RIM_LEVEL = 0.62;
+const OVERRUN_LEAD = 0.15;
+const OVERRUN_LEAD_LIFT = 0.12;
+
+/**
+ * Tomorrow's share of an event running past midnight: the same band carried
+ * on over the top of the face, flush against tonight's flat end, fading
+ * through a wash of its colour to an ordinary round end at the minute it ends,
+ * that end rimmed in the event's full colour.
+ *
+ * Same width and lane, so the eye follows one object through midnight; a
+ * dotted outline was tried first and read as a second, unrelated mark with a
+ * gap between the two. A fade to nothing lost the end and a flat-cut end
+ * read as a fault, hence the floor, the arc's own cap, and the rim that
+ * makes the one minute on the tail worth reading exactly findable. The rim
+ * only when `ends`: a tail clipped by the hand or a neighbour stops at a
+ * minute that is not the event's end. Opaque washed segments with butt joins
+ * and a round cap on the last only, the elapsed ring's construction, because
+ * translucent strokes compound at every overlap.
+ *
+ * It is the event, so it behaves as the event: hovering it is hovering the
+ * arc (both grow together), and a press on it is a press on the arc's body.
+ */
+function OverrunArc({
+  occ,
+  clock,
+  theme,
+  end,
+  after,
+  ends,
+  color,
+  grown,
+  locked,
+  onHover,
+  onGrab,
+}: {
+  occ: Occurrence;
+  clock: Clock;
+  theme: ThemeName;
+  end: number;
+  after: number;
+  ends: boolean;
+  color: string;
+  grown: boolean;
+  locked: boolean;
+  onHover?: (key: string | null) => void;
+  onGrab?: (occ: Occurrence, grip: Grip, e: ReactPointerEvent<SVGPathElement>) => void;
+}) {
+  const r = DIAL.LANE - occ.lane * DIAL.LANE_STEP;
+  // Eased for the arc's reason: it grows on hover by a CSS transition, and
+  // the segments here must widen in the same beat to stay one band.
+  const band = useEased(grown ? DIAL.ARC_WIDTH + 3 : DIAL.ARC_WIDTH);
+  const from = angleAt(0, clock);
+  const to = angleAt(end, clock) - capInset(r) - seamTrim(r, after);
+  if (to <= from) return null;
+  const count = clamp(Math.round((to - from) / 1.5), 2, 160);
+  // The rim rides inside the cap's own edge, so the cap keeps its size.
+  const rim = band / 2 - OVERRUN_RIM / 2;
+  const rimOut = polar(r + rim, to);
+  const rimIn = polar(r - rim, to);
+  return (
+    <g
+      onPointerEnter={onHover && (() => onHover(occ.key))}
+      onPointerLeave={onHover && (() => onHover(null))}
+    >
+      <g pointerEvents="none" shapeRendering="geometricPrecision">
+        {Array.from({ length: count }, (_, i) => {
+          const a = from + ((to - from) * i) / count;
+          // Overlap the next segment, the elapsed ring's guard against a seam.
+          const b = Math.min(to, from + ((to - from) * (i + 1)) / count + 0.4);
+          const t = i / (count - 1);
+          // The last stretch lifts toward the rim, so the eye is led into it.
+          const lead = ends ? Math.max(0, (t - 1 + OVERRUN_LEAD) / OVERRUN_LEAD) : 0;
+          const level = OVERRUN_FROM + (OVERRUN_TO - OVERRUN_FROM) * t + OVERRUN_LEAD_LIFT * lead;
+          return (
+            <path
+              key={i}
+              d={arcPath(r, a, b)}
+              fill="none"
+              stroke={washHex(theme, color, level)}
+              strokeWidth={band}
+              strokeLinecap={i === count - 1 ? "round" : "butt"}
+            />
+          );
+        })}
+        {ends && (
+          <path
+            d={`M ${rimOut.x} ${rimOut.y} A ${rim} ${rim} 0 0 1 ${rimIn.x} ${rimIn.y}`}
+            fill="none"
+            stroke={washHex(theme, color, OVERRUN_RIM_LEVEL)}
+            strokeWidth={OVERRUN_RIM}
+            strokeLinecap="round"
+          />
+        )}
+      </g>
+      {(onGrab || onHover) && (
+        <path
+          className={onGrab && !locked ? "cursor-grab" : "cursor-pointer"}
+          d={arcPath(r, from, to)}
+          fill="none"
+          stroke="transparent"
+          strokeWidth={HIT_WIDTH}
+          pointerEvents="stroke"
+          onPointerDown={onGrab && ((e) => onGrab(occ, locked ? "none" : "whole", e))}
+        />
+      )}
+    </g>
   );
 }
 

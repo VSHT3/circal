@@ -31,6 +31,7 @@ import {
   formatTimeShort,
   isSameDay,
   splitTime,
+  startOfDay,
 } from "@/lib/time";
 import { EASE, MODE_MS, MOOD_MS } from "@/lib/motion";
 import { leadOf } from "@/lib/remind";
@@ -189,9 +190,15 @@ export default function CenterPanel({
   // The readout answers "where am I", and that is a different question while
   // dragging (the range being drawn), while pointing at an arc (that arc's
   // span), on today (the time) and on any other day (the date). The first two
-  // are the same question asked twice, so they are printed the same way.
+  // are the same question asked twice, so they are printed the same way: the
+  // occurrence's own instants as minutes from this midnight, the drag's units,
+  // so an arc clipped at midnight still prints where the event really ends.
+  const base = startOfDay(day).getTime();
   const span =
-    drag ?? (peeked && !peekedTask ? { start: peeked.startMin, end: peeked.endMin } : null);
+    drag ??
+    (peeked && !peekedTask
+      ? { start: (+peeked.start - base) / 60_000, end: (+peeked.end - base) / 60_000 }
+      : null);
   /** Whether the readout is answering about something else rather than about
    *  now, which is what it shrinks for. */
   const aside = span !== null || peekedTask !== null;
